@@ -14,6 +14,10 @@
 
 <br />
 
+[![Download](https://img.shields.io/badge/Download-Latest%20Release-2EA44F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/lamminhthien-org/git_studio_rust_tauri/releases)
+
+<br />
+
 ![Git Studio Changes View](docs/screenshots/changes.png)
 
 </div>
