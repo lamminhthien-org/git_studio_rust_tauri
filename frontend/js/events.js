@@ -21,6 +21,7 @@ import { closeCherryPickModal, confirmCherryPickModal, openCherryPickModal, rend
 import { getIncludedFiles, getUnifiedChangedFiles, renderChangesList } from './changes.js';
 import { closeConflictModal, countConflictMarkerLines, refreshConflictModal, renderConflictFilesList, renderConflictHunks, resolveConflictStrategy } from './conflicts.js';
 import { refreshAllGit, refreshGitStatus, runCherryPickAction, runRebaseAction, runStashAction, switchGitTab } from './stashes-sync.js';
+import { refreshGitWorktrees } from './worktrees.js';
 import { closePrModal, prUI } from './pull-requests.js';
 
 // ---- Wire Events ----
@@ -289,6 +290,9 @@ if (el.repoSettingsModal) {
 el.gitView.querySelectorAll('[data-git-tab]').forEach((btn) => {
   btn.onclick = () => switchGitTab(btn.getAttribute('data-git-tab'));
 });
+if (el.worktreesRefreshBtn) {
+  el.worktreesRefreshBtn.onclick = () => refreshGitWorktrees();
+}
 
 el.changesDiffHead.oncontextmenu = (e) => {
   if (!gitState.selectedFile) return;

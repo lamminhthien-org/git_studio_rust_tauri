@@ -90,7 +90,7 @@ export function handleMenuAction(action) {
       break;
     case 'show-worktrees-list':
     case 'toggle-worktrees-list':
-      toggleElementDisplay('#worktreeList, .worktree-list');
+      clickIfPresent('[data-git-tab="worktrees"]');
       break;
 
     // Zoom

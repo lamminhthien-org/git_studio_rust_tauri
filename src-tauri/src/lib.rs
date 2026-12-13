@@ -9,7 +9,7 @@ mod watcher;
 use git::{
     BranchInfo, BranchesResult, CherryPickResult, CommitInfo, CommitMessageInfo,
     ConflictFileContent, ConflictsResult, DeleteBranchResult, GitCredentialsStatus, GitStatus,
-    GlobalGitConfig, PushResult, StashInfo,
+    GlobalGitConfig, PushResult, StashInfo, WorktreeInfo,
 };
 use github::{DeviceFlowPollResult, DeviceFlowStart, RemoteRepo};
 use serde::Serialize;
@@ -405,6 +405,19 @@ async fn git_diff(
 }
 
 #[tauri::command]
+async fn git_read_media_preview(
+    repo_path: String,
+    file_path: String,
+    rev: Option<String>,
+) -> Result<git::MediaPreview, String> {
+    tokio::task::spawn_blocking(move || {
+        git::read_media_preview(Path::new(&repo_path), &file_path, rev.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
 async fn git_stage(
     repo_path: String,
     files: Vec<String>,
@@ -616,6 +629,13 @@ async fn git_fetch_or_pull(
 #[tauri::command]
 async fn git_stashes(repo_path: String) -> Result<Vec<StashInfo>, String> {
     tokio::task::spawn_blocking(move || git::list_stashes(Path::new(&repo_path)))
+        .await
+        .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn git_worktrees(repo_path: String) -> Result<Vec<WorktreeInfo>, String> {
+    tokio::task::spawn_blocking(move || git::list_worktrees(Path::new(&repo_path)))
         .await
         .map_err(|e| format!("Task error: {e}"))?
 }
@@ -948,6 +968,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            git_read_media_preview,
             get_app_state,
             set_theme,
             set_zoom,
@@ -994,6 +1015,7 @@ pub fn run() {
             git_push,
             git_fetch_or_pull,
             git_stashes,
+            git_worktrees,
             git_stash_diff,
             git_stash_action,
             git_cherry_pick,

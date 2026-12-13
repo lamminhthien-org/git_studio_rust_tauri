@@ -139,6 +139,7 @@
           <button class="git-tab active" data-git-tab="changes">Changes <span id="gitChangesCount"></span></button>
           <button class="git-tab" data-git-tab="history">History (Cherry-pick / Squash)</button>
           <button class="git-tab" data-git-tab="stashes">Stashes <span id="gitStashesCount"></span></button>
+          <button class="git-tab" data-git-tab="worktrees">Worktrees <span id="gitWorktreesCount"></span></button>
         </div>
 
         <div id="gitTabChanges" class="git-workspace">
@@ -266,6 +267,21 @@
               </div>
             </div>
             <div id="gitStashDiffBody" class="git-diff-body"><div class="git-empty">Select a stash entry on the left to preview its diff.</div></div>
+          </div>
+        </div>
+
+        <div id="gitTabWorktrees" class="git-workspace" style="display:none">
+          <div class="git-sidebar">
+            <div class="git-sidebar-toolbar">
+              <button id="gitWorktreesRefreshBtn" class="git-btn" type="button">Refresh Worktrees</button>
+            </div>
+            <div class="git-list-scroll worktree-list" id="worktreeList"></div>
+          </div>
+          <div class="git-diff-pane">
+            <div class="git-diff-head git-diff-head-bar">
+              <span id="gitWorktreeDetailHead" class="git-diff-head-title">Select a worktree to inspect</span>
+            </div>
+            <div id="gitWorktreeDetailBody" class="git-diff-body"><div class="git-empty">Select a worktree on the left to view its details.</div></div>
           </div>
         </div>
       </div>

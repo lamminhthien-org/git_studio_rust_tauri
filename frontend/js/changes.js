@@ -4,7 +4,7 @@ import { el } from './dom.js';
 import { applyAppState } from './rail.js';
 import { hasOrigin } from './repository.js';
 import { openAccountsModal } from './accounts.js';
-import { renderUnifiedDiff } from './diff.js';
+import { renderUnifiedDiff, getMediaCategory, renderMediaPreview } from './diff.js';
 import { openFilePathContextMenu } from './branches-commits.js';
 import { runRevertAction } from './history-actions.js';
 import { openConflictModal } from './conflicts.js';
@@ -509,6 +509,21 @@ async function selectChangedFile(filePath, staged, untracked) {
   el.changesDiffHead.textContent = filePath + (staged ? ' (staged)' : untracked ? ' (untracked)' : ' (unstaged)');
   el.changesDiffBody.innerHTML = '<div class="git-empty">Loading diff...</div>';
   try {
+    const mediaCat = getMediaCategory(filePath);
+    if (mediaCat) {
+      try {
+        const preview = await invoke('git_read_media_preview', {
+          repoPath: repoRoot,
+          filePath,
+          rev: staged ? ':0' : null,
+        });
+        if (reqId !== changesDiffReqId || gitState.repoRoot !== repoRoot) return;
+        renderMediaPreview(el.changesDiffBody, preview, filePath);
+        return;
+      } catch (_) {
+        // Fall back to unified diff (e.g. deleted file or >25MB)
+      }
+    }
     const diff = await invoke('git_diff', {
       repoPath: repoRoot,
       filePath,

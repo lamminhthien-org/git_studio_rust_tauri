@@ -2698,7 +2698,7 @@ button.is-loading::before {
 
 /* Repository Settings Modal */
 .repo-settings-dialog { width: min(680px, 94vw); }
-.repo-settings-body { display: flex; gap: 0; padding: 0 !important; min-height: 300px; }
+.repo-settings-body { display: flex; flex-direction: row; gap: 0; padding: 0 !important; min-height: 300px; }
 .repo-settings-sidebar {
   width: 170px;
   flex-shrink: 0;
@@ -3125,4 +3125,107 @@ body.pr-standalone-window #prModal .pr-dialog {
   border-radius: 0;
   border: none;
   box-shadow: none;
+}
+
+/* Worktrees tab */
+.worktree-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  width: 100%;
+}
+
+.worktree-item-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-weight: 600;
+}
+
+.worktree-item-tags {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+.worktree-item-path {
+  font-size: 12px;
+  opacity: 0.75;
+  word-break: break-all;
+}
+
+.worktree-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.worktree-detail-row {
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+/* Media file preview */
+.media-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  min-height: 220px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.media-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  background: var(--bg-secondary, rgba(128, 128, 128, 0.08));
+}
+
+.media-preview-stage.is-image {
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 128, 0.12) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 128, 0.12) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.12) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.12) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  padding: 12px;
+}
+
+.media-preview-img {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+.media-preview-video {
+  display: block;
+  max-width: 100%;
+  max-height: 62vh;
+  background: #000;
+}
+
+.media-preview-audio {
+  width: min(460px, 90vw);
+  margin: 16px;
+}
+
+.media-preview-meta {
+  font-size: 12px;
+  color: var(--text-muted, #8b949e);
 }

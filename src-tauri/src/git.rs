@@ -1347,6 +1347,110 @@ pub struct StashInfo {
     pub relative_date: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeInfo {
+    pub path: String,
+    pub head: String,
+    pub branch: Option<String>,
+    pub is_bare: bool,
+    pub is_detached: bool,
+    pub is_locked: bool,
+    pub lock_reason: Option<String>,
+    pub is_prunable: bool,
+    pub prunable_reason: Option<String>,
+    pub is_main: bool,
+    pub is_current: bool,
+}
+
+pub fn parse_worktree_porcelain(stdout: &str, repo_root: &Path) -> Vec<WorktreeInfo> {
+    let canonical_repo = std::fs::canonicalize(repo_root).ok();
+    let repo_root_str = repo_root.to_string_lossy();
+    let mut worktrees = Vec::new();
+
+    for (idx, block) in stdout.split("\n\n").enumerate() {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let mut path = String::new();
+        let mut head = String::new();
+        let mut branch = None;
+        let mut is_bare = false;
+        let mut is_detached = false;
+        let mut is_locked = false;
+        let mut lock_reason = None;
+        let mut is_prunable = false;
+        let mut prunable_reason = None;
+
+        for line in block.lines() {
+            let line = line.trim();
+            if let Some(p) = line.strip_prefix("worktree ") {
+                path = p.to_string();
+            } else if let Some(h) = line.strip_prefix("HEAD ") {
+                head = h.to_string();
+            } else if let Some(b) = line.strip_prefix("branch ") {
+                let short = b.strip_prefix("refs/heads/").unwrap_or(b);
+                branch = Some(short.to_string());
+            } else if line == "bare" {
+                is_bare = true;
+            } else if line == "detached" {
+                is_detached = true;
+            } else if line == "locked" {
+                is_locked = true;
+            } else if let Some(reason) = line.strip_prefix("locked ") {
+                is_locked = true;
+                let r = reason.trim();
+                if !r.is_empty() {
+                    lock_reason = Some(r.to_string());
+                }
+            } else if line == "prunable" {
+                is_prunable = true;
+            } else if let Some(reason) = line.strip_prefix("prunable ") {
+                is_prunable = true;
+                let r = reason.trim();
+                if !r.is_empty() {
+                    prunable_reason = Some(r.to_string());
+                }
+            }
+        }
+
+        if path.is_empty() {
+            continue;
+        }
+
+        let is_current = match (&canonical_repo, std::fs::canonicalize(&path).ok()) {
+            (Some(a), Some(b)) => a == &b,
+            _ => path == repo_root_str.as_ref(),
+        };
+
+        worktrees.push(WorktreeInfo {
+            path,
+            head,
+            branch,
+            is_bare,
+            is_detached,
+            is_locked,
+            lock_reason,
+            is_prunable,
+            prunable_reason,
+            is_main: idx == 0,
+            is_current,
+        });
+    }
+
+    worktrees
+}
+
+pub fn list_worktrees(repo_root: &Path) -> Result<Vec<WorktreeInfo>, String> {
+    let (stdout, _) = run_git(
+        &["worktree", "list", "--porcelain"],
+        repo_root,
+        &GitRunOptions::default(),
+    )?;
+    Ok(parse_worktree_porcelain(&stdout, repo_root))
+}
+
 pub fn list_stashes(repo_root: &Path) -> Result<Vec<StashInfo>, String> {
     let (stdout, _) = run_git(
         &["stash", "list", "--format=%gd%x1f%gs%x1f%ar%x1e"],
@@ -2671,6 +2775,118 @@ pub fn set_global_git_config(
     })
 }
 
+const MAX_MEDIA_PREVIEW_BYTES: usize = 25 * 1024 * 1024;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaPreview {
+    pub media_type: String,
+    pub mime_type: String,
+    pub data_url: String,
+    pub size_bytes: usize,
+}
+
+fn media_mime_for_path(file_path: &str) -> Option<(&'static str, &'static str)> {
+    let ext = Path::new(file_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "png" => Some(("image", "image/png")),
+        "jpg" | "jpeg" => Some(("image", "image/jpeg")),
+        "gif" => Some(("image", "image/gif")),
+        "webp" => Some(("image", "image/webp")),
+        "svg" => Some(("image", "image/svg+xml")),
+        "bmp" => Some(("image", "image/bmp")),
+        "ico" => Some(("image", "image/x-icon")),
+        "avif" => Some(("image", "image/avif")),
+        "mp4" | "m4v" => Some(("video", "video/mp4")),
+        "webm" => Some(("video", "video/webm")),
+        "mov" => Some(("video", "video/quicktime")),
+        "ogv" => Some(("video", "video/ogg")),
+        "mp3" => Some(("audio", "audio/mpeg")),
+        "wav" => Some(("audio", "audio/wav")),
+        "ogg" | "opus" => Some(("audio", "audio/ogg")),
+        "flac" => Some(("audio", "audio/flac")),
+        "aac" => Some(("audio", "audio/aac")),
+        "m4a" => Some(("audio", "audio/mp4")),
+        _ => None,
+    }
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3f) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 0x3f) as usize] as char } else { '=' });
+    }
+    out
+}
+
+pub fn read_media_preview(
+    repo_path: &Path,
+    file_path: &str,
+    rev: Option<&str>,
+) -> Result<MediaPreview, String> {
+    let (media_type, mime_type) = media_mime_for_path(file_path)
+        .ok_or_else(|| format!("Unsupported media file type: {file_path}"))?;
+
+    let bytes = if let Some(r) = rev {
+        let spec = format!("{r}:{file_path}");
+        let output = Command::new("git")
+            .current_dir(repo_path)
+            .args(["show", &spec])
+            .output()
+            .map_err(|e| format!("Failed to read media from git: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Could not load media at {r}: {}", stderr.trim()));
+        }
+        output.stdout
+    } else {
+        let rel = Path::new(file_path);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err("Invalid file path".to_string());
+        }
+        let full_path = repo_path.join(rel);
+        let meta = std::fs::metadata(&full_path)
+            .map_err(|e| format!("Could not access file: {e}"))?;
+        if meta.len() as usize > MAX_MEDIA_PREVIEW_BYTES {
+            return Err(format!(
+                "Media file is too large to preview ({:.1} MB, max 25 MB).",
+                meta.len() as f64 / (1024.0 * 1024.0)
+            ));
+        }
+        std::fs::read(&full_path).map_err(|e| format!("Could not read file: {e}"))?
+    };
+
+    if bytes.len() > MAX_MEDIA_PREVIEW_BYTES {
+        return Err(format!(
+            "Media file is too large to preview ({:.1} MB, max 25 MB).",
+            bytes.len() as f64 / (1024.0 * 1024.0)
+        ));
+    }
+
+    let b64 = encode_base64(&bytes);
+    Ok(MediaPreview {
+        media_type: media_type.to_string(),
+        mime_type: mime_type.to_string(),
+        data_url: format!("data:{mime_type};base64,{b64}"),
+        size_bytes: bytes.len(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3196,5 +3412,41 @@ init.defaultbranch main\n";
         let err = get_multi_commit_diff(&repo, &shas).unwrap_err();
         assert!(err.contains("Too many commits selected"));
         let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn parse_worktree_porcelain_handles_main_detached_and_locked() {
+        let porcelain = "\
+worktree /tmp/repo-main
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/main
+
+worktree /tmp/repo-wt
+HEAD 2222222222222222222222222222222222222222
+detached
+locked reason with spaces
+prunable gitdir file points to non-existent location
+";
+        let worktrees = parse_worktree_porcelain(porcelain, Path::new("/tmp/repo-wt"));
+        assert_eq!(worktrees.len(), 2);
+
+        assert_eq!(worktrees[0].path, "/tmp/repo-main");
+        assert_eq!(worktrees[0].branch.as_deref(), Some("main"));
+        assert!(worktrees[0].is_main);
+        assert!(!worktrees[0].is_current);
+        assert!(!worktrees[0].is_detached);
+
+        assert_eq!(worktrees[1].path, "/tmp/repo-wt");
+        assert_eq!(worktrees[1].branch, None);
+        assert!(!worktrees[1].is_main);
+        assert!(worktrees[1].is_current);
+        assert!(worktrees[1].is_detached);
+        assert!(worktrees[1].is_locked);
+        assert_eq!(worktrees[1].lock_reason.as_deref(), Some("reason with spaces"));
+        assert!(worktrees[1].is_prunable);
+        assert_eq!(
+            worktrees[1].prunable_reason.as_deref(),
+            Some("gitdir file points to non-existent location")
+        );
     }
 }
