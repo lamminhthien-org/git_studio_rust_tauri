@@ -101,7 +101,13 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: "Git Studio ${{ github.ref_name }}"
-          body: "See the assets to download and install this version."
+          body: |
+            See the assets below to download and install this version.
+
+            ### Choosing the right build for your machine
+
+            - **x64** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).
+            - **arm64** — For **MacBook / Mac with Apple Silicon (M1 to M6)**, **Windows on ARM (Snapdragon or MediaTek chipsets)**, and **Linux ARM64**.
           draft: true
           prerelease: false
           files: release-assets/*
