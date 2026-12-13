@@ -507,8 +507,6 @@ function renderPrMergeBox(d) {
       '<div class="pr-merge-row"><button class="ghd-btn" data-pr-act="reopen">Reopen pull request</button></div></div>';
   }
   const checks = prChecksSummary();
-  const methods = [['merge', 'Create a merge commit'], ['squash', 'Squash and merge'], ['rebase', 'Rebase and merge']]
-    .filter(([m]) => d.allowedMethods[m]);
   let status;
   let ready = true;
   if (d.draft) { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> This pull request is a draft.'; ready = false; }
@@ -517,19 +515,10 @@ function renderPrMergeBox(d) {
   else if (d.mergeable === null) { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Mergeability is still being computed. Refresh in a moment.'; }
   else if (d.mergeableState === 'behind') { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> This branch is behind the base branch.'; }
   else status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg> This branch has no conflicts with the base branch.';
-  const canMerge = d.canMerge && methods.length > 0;
-  const preferred = prState.mergeMethod && methods.some(([m]) => m === prState.mergeMethod) ? prState.mergeMethod : (methods[0] || ['merge'])[0];
   return '<div class="pr-merge-box ' + (ready && checks.state !== 'failure' ? 'ready' : 'blocked') + '">' +
     '<div><span class="pr-st-' + checks.state + '">' + prCheckIcon(checks.state) + '</span> <strong>CI:</strong> ' + escapeHtml(checks.text) + '</div>' +
     '<div>' + escapeHtml(status) + '</div>' +
-    (canMerge
-      ? '<div class="pr-merge-row"><select id="prMergeMethod" class="git-select">' +
-        methods.map(([m, label]) => '<option value="' + m + '"' + (m === preferred ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>' +
-        '<button class="ghd-btn ghd-btn-success" data-pr-act="merge"' + (ready ? '' : ' title="GitHub may reject this merge"') + '>' + (ready && checks.state !== 'failure' ? 'Merge pull request' : 'Merge anyway') + '</button>' +
-        '<button class="ghd-btn" data-pr-act="close">Close pull request</button></div>' +
-        '<div id="prMergeExtra" style="display:none;gap:8px;flex-direction:column"><input type="text" id="prMergeTitle" placeholder="Commit title (optional)" />' +
-        '<textarea id="prMergeMessage" rows="3" placeholder="Commit message (optional)"></textarea></div>'
-      : '<div class="pr-row-meta">You do not have permission to merge this pull request.</div>') +
+    '<div class="pr-merge-row"><button class="ghd-btn" data-pr-act="close">Close pull request</button></div>' +
     '<div id="prMergeError" class="pr-error" style="display:none"></div></div>';
 }
 
@@ -711,29 +700,7 @@ async function prRunActionInner(btn) {
   const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else showToast(msg); };
   btn.disabled = true;
   try {
-    if (act === 'merge') {
-      const methodEl = document.getElementById('prMergeMethod');
-      const method = methodEl.value;
-      prState.mergeMethod = method;
-      const extra = document.getElementById('prMergeExtra');
-      if (extra.style.display === 'none' && method !== 'rebase') {
-        // First click reveals optional commit message fields, second confirms.
-        extra.style.display = 'flex';
-        btn.textContent = 'Confirm ' + (method === 'squash' ? 'squash and merge' : 'merge');
-        btn.disabled = false;
-        return;
-      }
-      btn.textContent = 'Merging…';
-      const res = await invoke('pr_merge', prArgs({
-        number: d.number, method,
-        title: (document.getElementById('prMergeTitle') || {}).value || null,
-        message: (document.getElementById('prMergeMessage') || {}).value || null,
-        sha: d.headSha,
-      }));
-      showToast(res.merged ? 'Merged pull request #' + d.number : (res.message || 'Merge did not complete'));
-      await refreshAllGit().catch(() => {});
-      await reloadPrDetail();
-    } else if (act === 'close' || act === 'reopen') {
+    if (act === 'close' || act === 'reopen') {
       await invoke('pr_set_state', prArgs({ number: d.number, state: act === 'close' ? 'closed' : 'open' }));
       showToast((act === 'close' ? 'Closed' : 'Reopened') + ' pull request #' + d.number);
       await reloadPrDetail();
@@ -774,7 +741,6 @@ async function prRunActionInner(btn) {
     }
   } catch (err) {
     btn.disabled = false;
-    if (act === 'merge') btn.textContent = 'Merge pull request';
     if (act === 'rerun') { showToast(parseRustError(err).message); return; }
     showErr(parseRustError(err).message);
   }

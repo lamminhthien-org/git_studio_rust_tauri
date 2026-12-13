@@ -907,6 +907,18 @@ fn get_default_clone_dir() -> String {
         .to_string()
 }
 
+fn percent_encode_component(input: &str) -> String {
+    input
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{:02X}", b),
+        })
+        .collect()
+}
+
 #[tauri::command]
 async fn open_pr_window(
     app: tauri::AppHandle,
@@ -918,15 +930,7 @@ async fn open_pr_window(
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let label = format!("pr-{}", ts);
-    let encoded_repo: String = repo_path
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{:02X}", b),
-        })
-        .collect();
+    let encoded_repo = percent_encode_component(&repo_path);
     let mut query = format!("index.html?window=pr&repoPath={}", encoded_repo);
     let title = match pr_number {
         Some(num) => {
@@ -940,6 +944,34 @@ async fn open_pr_window(
         .title(title)
         .inner_size(980.0, 760.0)
         .min_inner_size(640.0, 480.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_repo_window(
+    app: tauri::AppHandle,
+    repo_id: String,
+    repo_name: Option<String>,
+) -> Result<(), String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let label = format!("repo-{}", ts);
+    let encoded_repo_id = percent_encode_component(&repo_id);
+    let query = format!("index.html?window=repo&repoId={}", encoded_repo_id);
+    let title = repo_name
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| format!("{} — Git Studio", s))
+        .unwrap_or_else(|| "Git Studio".to_string());
+
+    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(query.into()))
+        .title(title)
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(800.0, 560.0)
         .resizable(true)
         .build()
         .map_err(|e| e.to_string())?;
@@ -1002,6 +1034,7 @@ pub fn run() {
             pr_files,
             pr_submit_review,
             open_pr_window,
+            open_repo_window,
             git_status_and_creds,
             git_diff,
             git_stage,

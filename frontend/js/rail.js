@@ -89,6 +89,7 @@ function renderRail() {
         '<div class="rail-repo-top">' +
           iconHtml +
           '<span class="rail-repo-name"></span>' +
+          '<button class="rail-repo-popout" title="Open repository in new window"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>' +
           '<button class="rail-repo-remove" title="Remove from list (keeps files on disk)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>' +
         '</div>' +
         '<div class="rail-repo-path"></div>' +
@@ -96,6 +97,14 @@ function renderRail() {
       row.querySelector('.rail-repo-name').textContent = repo.name;
       row.querySelector('.rail-repo-path').textContent = repo.path;
       row.querySelector('.rail-repo-path').title = repo.path;
+      row.querySelector('.rail-repo-popout').onclick = async (e) => {
+        e.stopPropagation();
+        try {
+          await invoke('open_repo_window', { repoId: repo.id, repoName: repo.name });
+        } catch (err) {
+          showToast('Open window failed: ' + parseRustError(err).message);
+        }
+      };
       row.querySelector('.rail-repo-remove').onclick = async (e) => {
         e.stopPropagation();
         if (railRepoActionInFlight) return;

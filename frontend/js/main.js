@@ -1,7 +1,7 @@
 import { invoke, parseRustError, showToast } from './utils.js';
 import { appState, gitState } from './state.js';
 import { applyTheme } from './theme.js';
-import { applyAppState, syncActiveRepoView } from './rail.js';
+import { applyAppState, renderRail, syncActiveRepoView } from './rail.js';
 import { openPrStandalone } from './pull-requests.js';
 import './dom.js';
 import './repository.js';
@@ -37,6 +37,13 @@ applyTheme(appState.theme, { persist: false });
       const prNumber = prNumRaw ? Number(prNumRaw) : null;
       openPrStandalone(Number.isFinite(prNumber) && prNumber > 0 ? prNumber : null);
       return;
+    }
+    if (standaloneWindow === 'repo') {
+      const repoId = urlParams.get('repoId');
+      if (repoId && appState.repositories.some((r) => r.id === repoId)) {
+        appState.activeRepoId = repoId;
+        renderRail();
+      }
     }
     await syncActiveRepoView();
   } catch (err) {

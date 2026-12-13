@@ -955,6 +955,7 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.rail-repo-popout,
 .rail-repo-remove {
   opacity: 0;
   background: transparent;
@@ -965,8 +966,13 @@ html, body {
   border-radius: 4px;
   font-size: 11px;
 }
+.rail-repo-item:hover .rail-repo-popout,
 .rail-repo-item:hover .rail-repo-remove {
   opacity: 1;
+}
+.rail-repo-popout:hover {
+  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+  color: var(--fg);
 }
 .rail-repo-remove:hover {
   background: var(--danger-subtle-hover);
