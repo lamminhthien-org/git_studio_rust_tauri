@@ -1,11 +1,27 @@
 use tauri::{
-    menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
+    menu::{AboutMetadataBuilder, Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
     AppHandle, Emitter, Manager, Runtime,
 };
 
 pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let about_metadata = AboutMetadataBuilder::new()
+        .name(Some("Git Studio"))
+        .version(Some(env!("CARGO_PKG_VERSION")))
+        .short_version(Some(env!("CARGO_PKG_VERSION")))
+        .authors(Some(vec!["Git Studio".to_string()]))
+        .copyright(Some("Copyright © 2026 Git Studio. All rights reserved."))
+        .comments(Some(
+            "Dedicated macOS Git Studio desktop app with multi-account GitHub support.",
+        ))
+        .credits(Some("Built with Rust and Tauri v2."))
+        .build();
+
     let app_menu = SubmenuBuilder::new(app, "Git Studio")
-        .item(&PredefinedMenuItem::about(app, Some("About Git Studio"), None)?)
+        .item(&PredefinedMenuItem::about(
+            app,
+            Some("About Git Studio"),
+            Some(about_metadata),
+        )?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("open-settings", "Settings...")
