@@ -46,7 +46,7 @@
       <sub><b>Multi-Account GitHub Manager</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/pull-requests.jpg" alt="Pull Requests List" />
+      <img src="docs/screenshots/pull-requests.png" alt="Pull Requests List" />
       <br />
       <sub><b>Pull Requests List</b></sub>
     </td>
