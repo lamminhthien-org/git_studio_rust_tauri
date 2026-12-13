@@ -6,6 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
+    "version:bump": "node scripts/bump-version.mjs",
     "build": "tauri build && xattr -cr \"src-tauri/target/release/bundle/macos/Git Studio.app\"",
     "build:macos": "npm run build:macos:x86 && npm run build:macos:arm64",
     "build:macos:x86": "tauri build --target x86_64-apple-darwin && xattr -cr \"src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Git Studio.app\"",
