@@ -23,6 +23,7 @@ import { closeConflictModal, countConflictMarkerLines, refreshConflictModal, ren
 import { refreshAllGit, refreshGitStatus, runCherryPickAction, runRebaseAction, runStashAction, switchGitTab } from './stashes-sync.js';
 import { refreshGitWorktrees } from './worktrees.js';
 import { closePrModal, prUI } from './pull-requests.js';
+import { loadSettings, saveSettings } from './settings-modal.js';
 
 // ---- Wire Events ----
 el.addLocalRepoBtn.onclick = handleAddLocalRepo;
@@ -106,6 +107,7 @@ function wireHeaderDropdown(btnId, menuId) {
 wireHeaderDropdown('gitBranchMenuBtn', 'gitBranchMenu');
 wireHeaderDropdown('gitPushMenuBtn', 'gitPushMenu');
 wireHeaderDropdown('gitOpenInMenuBtn', 'gitOpenInMenu');
+wireHeaderDropdown('gitOpenTerminalMenuBtn', 'gitOpenTerminalMenu');
 wireHeaderDropdown('gitGithubMenuBtn', 'gitGithubMenu');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeAllHeaderDropdowns(null);
@@ -309,15 +311,79 @@ el.cloneConfirmBtn.onclick = () => withLoading(el.cloneConfirmBtn, async () => {
 
 // Git Studio events
 el.refreshBtn.onclick = () => withLoading(el.refreshBtn, () => refreshAllGit()).catch((e) => showToast(parseRustError(e).message));
-el.openVsCodeBtn.onclick = () => invoke('open_external', { app: 'vscode', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
-el.openVsRustiumBtn.onclick = () => invoke('open_external', { app: 'vsrustium', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+const EDITOR_APP_MAP = {
+  'Visual Studio Code': { app: 'vscode', label: 'VS Code' },
+  VSRustium: { app: 'vsrustium', label: 'VSRustium' },
+  Cursor: { app: 'cursor', label: 'Cursor' },
+  Antigravity: { app: 'antigravity', label: 'Antigravity' },
+  Zed: { app: 'zed', label: 'Zed' },
+  Windsurf: { app: 'windsurf', label: 'Windsurf' },
+  'Sublime Text': { app: 'sublime', label: 'Sublime Text' },
+  Xcode: { app: 'xcode', label: 'Xcode' },
+  Orca: { app: 'orca', label: 'Orca' },
+};
+
+const TERMINAL_APP_MAP = {
+  Ghostty: { app: 'ghostty', label: 'Ghostty' },
+  Terminal: { app: 'terminal', label: 'Terminal' },
+  iTerm2: { app: 'iterm2', label: 'iTerm2' },
+  Warp: { app: 'warp', label: 'Warp' },
+  Alacritty: { app: 'alacritty', label: 'Alacritty' },
+  Kitty: { app: 'kitty', label: 'Kitty' },
+};
+
+function syncExternalOpenButtons() {
+  const settings = loadSettings();
+  const editorInfo = EDITOR_APP_MAP[settings.externalEditor] || EDITOR_APP_MAP['Visual Studio Code'];
+  const terminalInfo = TERMINAL_APP_MAP[settings.shell] || TERMINAL_APP_MAP.Ghostty;
+
+  if (el.openEditorLabel) el.openEditorLabel.textContent = editorInfo.label;
+  if (el.openEditorBtn) el.openEditorBtn.title = `Open repository in ${editorInfo.label}`;
+  if (el.openTerminalLabel) el.openTerminalLabel.textContent = terminalInfo.label;
+  if (el.openTerminalDefaultBtn) el.openTerminalDefaultBtn.title = `Open repository in ${terminalInfo.label}`;
+
+  document.querySelectorAll('#gitOpenInMenu [data-open-editor]').forEach((btn) => {
+    const isDefault = btn.dataset.editorName === settings.externalEditor;
+    btn.classList.toggle('is-active', isDefault);
+  });
+  document.querySelectorAll('#gitOpenTerminalMenu [data-open-terminal]').forEach((btn) => {
+    const isDefault = btn.dataset.terminalName === settings.shell;
+    btn.classList.toggle('is-active', isDefault);
+  });
+}
+
+syncExternalOpenButtons();
+window.addEventListener('git-studio-settings-changed', syncExternalOpenButtons);
+
+el.openEditorBtn.onclick = () => {
+  const settings = loadSettings();
+  const editorInfo = EDITOR_APP_MAP[settings.externalEditor] || EDITOR_APP_MAP['Visual Studio Code'];
+  invoke('open_external', { app: editorInfo.app, repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+};
+
 document.getElementById('gitOpenInMenu')?.addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-open-app]');
+  const btn = e.target.closest('[data-open-editor]');
   if (!btn) return;
-  invoke('open_external', { app: btn.dataset.openApp, repoPath: gitState.repoRoot }).catch((err) => showToast(parseRustError(err).message));
+  const settings = loadSettings();
+  saveSettings({ ...settings, externalEditor: btn.dataset.editorName });
+  syncExternalOpenButtons();
+  invoke('open_external', { app: btn.dataset.openEditor, repoPath: gitState.repoRoot }).catch((err) => showToast(parseRustError(err).message));
 });
-el.openGhosttyBtn.onclick = () => invoke('open_external', { app: 'ghostty', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
-el.openTerminalBtn.onclick = () => invoke('open_external', { app: 'terminal', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+
+el.openTerminalDefaultBtn.onclick = () => {
+  const settings = loadSettings();
+  const terminalInfo = TERMINAL_APP_MAP[settings.shell] || TERMINAL_APP_MAP.Ghostty;
+  invoke('open_external', { app: terminalInfo.app, repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+};
+
+document.getElementById('gitOpenTerminalMenu')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-open-terminal]');
+  if (!btn) return;
+  const settings = loadSettings();
+  saveSettings({ ...settings, shell: btn.dataset.terminalName });
+  syncExternalOpenButtons();
+  invoke('open_external', { app: btn.dataset.openTerminal, repoPath: gitState.repoRoot }).catch((err) => showToast(parseRustError(err).message));
+});
 el.openFinderBtn.onclick = () => invoke('open_external', { app: 'finder', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
 el.openGithubBtn.onclick = () => invoke('open_external', { app: 'github', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
 el.openGithubActionsBtn.onclick = () => invoke('open_external', { app: 'github-actions', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));

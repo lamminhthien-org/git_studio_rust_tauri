@@ -56,6 +56,7 @@ export function loadSettings() {
 export function saveSettings(settings) {
   localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   applyVisualSettings(settings, { persist: true });
+  window.dispatchEvent(new CustomEvent('git-studio-settings-changed', { detail: settings }));
 }
 
 function applyVisualSettings(settings, { persist = false } = {}) {
@@ -142,10 +143,14 @@ function ensureModalMounted() {
                 <label class="settings-label" for="setExternalEditor">Editor</label>
                 <select id="setExternalEditor" class="settings-select">
                   <option value="Visual Studio Code">Visual Studio Code</option>
+                  <option value="VSRustium">VSRustium</option>
                   <option value="Cursor">Cursor</option>
+                  <option value="Antigravity">Antigravity</option>
                   <option value="Zed">Zed</option>
+                  <option value="Windsurf">Windsurf</option>
                   <option value="Sublime Text">Sublime Text</option>
                   <option value="Xcode">Xcode</option>
+                  <option value="Orca">Orca</option>
                   <option value="Configure Custom Editor...">Configure Custom Editor...</option>
                 </select>
               </div>

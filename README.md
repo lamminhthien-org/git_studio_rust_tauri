@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="src-tauri/icons/icon.png" alt="Git Studio Logo" width="128" height="128" />
+
 # Git Studio
 
 **A fast, cross-platform Git client built with Rust & Tauri v2**
