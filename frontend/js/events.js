@@ -273,6 +273,9 @@ el.openGhosttyBtn.onclick = () => invoke('open_external', { app: 'ghostty', repo
 el.openTerminalBtn.onclick = () => invoke('open_external', { app: 'terminal', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
 el.openFinderBtn.onclick = () => invoke('open_external', { app: 'finder', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
 el.openGithubBtn.onclick = () => invoke('open_external', { app: 'github', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+el.openGithubActionsBtn.onclick = () => invoke('open_external', { app: 'github-actions', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+el.openGithubDeploymentsBtn.onclick = () => invoke('open_external', { app: 'github-deployments', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
+el.openGithubIssuesBtn.onclick = () => invoke('open_external', { app: 'github-issues', repoPath: gitState.repoRoot }).catch((e) => showToast(parseRustError(e).message));
 
 if (el.repoSettingsBtn) el.repoSettingsBtn.onclick = () => openRepoSettingsModal();
 if (el.repoSettingsCloseBtn) el.repoSettingsCloseBtn.onclick = () => closeRepoSettingsModal();

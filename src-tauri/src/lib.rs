@@ -854,6 +854,9 @@ async fn open_external(app: String, repo_path: String) -> Result<(), String> {
         "terminal" => external::open_in_terminal(&repo_path),
         "finder" => external::open_in_finder(&repo_path),
         "github" => external::open_in_github(&repo_path),
+        "github-actions" => external::open_in_github_path(&repo_path, "actions"),
+        "github-deployments" => external::open_in_github_path(&repo_path, "deployments"),
+        "github-issues" => external::open_in_github_path(&repo_path, "issues"),
         _ => Err(format!("Unsupported external app: {app}")),
     })
     .await

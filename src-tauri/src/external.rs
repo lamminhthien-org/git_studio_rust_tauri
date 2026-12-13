@@ -62,6 +62,14 @@ pub fn open_in_finder(repo_path: &str) -> Result<(), String> {
 }
 
 pub fn open_in_github(repo_path: &str) -> Result<(), String> {
+    open_in_github_subpath(repo_path, None)
+}
+
+pub fn open_in_github_path(repo_path: &str, subpath: &str) -> Result<(), String> {
+    open_in_github_subpath(repo_path, Some(subpath))
+}
+
+fn open_in_github_subpath(repo_path: &str, subpath: Option<&str>) -> Result<(), String> {
     let out = Command::new("git")
         .args(["-C", repo_path, "remote", "-v"])
         .output()
@@ -77,7 +85,10 @@ pub fn open_in_github(repo_path: &str) -> Result<(), String> {
     urls.sort_by_key(|(n, _)| n != "origin");
     for (_, url) in urls {
         if let Some((host, owner, repo)) = crate::pulls::parse_remote(&url) {
-            let web = format!("https://{host}/{owner}/{repo}");
+            let web = match subpath {
+                Some(path) => format!("https://{host}/{owner}/{repo}/{path}"),
+                None => format!("https://{host}/{owner}/{repo}"),
+            };
             let mut cmd = Command::new("open");
             cmd.arg(web);
             return spawn_and_reap(cmd).map_err(|e| format!("Failed to open browser: {e}"));
