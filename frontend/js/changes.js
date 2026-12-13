@@ -169,19 +169,30 @@ function renderInProgressBanner(status) {
 
 function updatePushButtons(status) {
   if (!status) return;
+  const setBtnLabel = (btn, text) => {
+    if (!btn) return;
+    const span = typeof btn.querySelector === 'function' ? btn.querySelector('.git-btn-label') : null;
+    if (span) {
+      span.textContent = text;
+    } else {
+      btn.textContent = text;
+    }
+  };
   const origin = hasOrigin();
   const canPush = origin || !!status.upstream;
   document.getElementById('publishRepositoryBtn').style.display = origin ? 'none' : '';
   el.pushHeaderBtn.style.display = canPush ? '' : 'none';
+  const pushMenuBtn = document.getElementById('gitPushMenuBtn');
+  if (pushMenuBtn) pushMenuBtn.style.display = canPush ? '' : 'none';
   el.publishBtn.style.display = canPush ? '' : 'none';
   el.forcePushHeaderBtn.disabled = !canPush;
   el.forcePushBtn.disabled = !canPush;
   const needsPublish = !status.upstream;
   const aheadText = status.ahead > 0 ? ' (' + status.ahead + '↑)' : '';
-  const label = needsPublish ? '🚀 Publish Branch' : '⬆️ Push' + aheadText;
-  el.pushHeaderBtn.textContent = label;
-  el.publishBtn.textContent = label;
-  el.pullBtn.textContent = status.behind > 0 ? '⬇️ Pull (' + status.behind + '↓)' : '⬇️ Pull';
+  const label = needsPublish ? 'Publish Branch' : 'Push' + aheadText;
+  setBtnLabel(el.pushHeaderBtn, label);
+  setBtnLabel(el.publishBtn, label);
+  setBtnLabel(el.pullBtn, status.behind > 0 ? 'Pull (' + status.behind + '↓)' : 'Pull');
 }
 
 function classifyFileStatus(item) {

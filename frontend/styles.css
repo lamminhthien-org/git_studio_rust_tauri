@@ -891,7 +891,7 @@ html, body {
 .rail-header-actions {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 2px;
   flex-shrink: 0;
 }
 .rail-brand {
@@ -899,12 +899,32 @@ html, body {
   align-items: center;
   gap: 7px;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--text-strong);
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rail-brand-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rail-logo {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
   font-size: 16px;
+}
+.rail-accounts-btn {
+  gap: 4px;
+  padding: 0 7px;
+}
+.rail-accounts-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
 }
 .rail-actions {
   display: flex;
@@ -1062,12 +1082,32 @@ html, body {
 }
 .git-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   padding: 10px 14px;
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
+}
+.git-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.git-header-repo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.git-header-branch-controls,
+.git-toolbar-sync,
+.git-toolbar-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .git-header-left, .git-header-right {
@@ -1078,19 +1118,44 @@ html, body {
 }
 .git-repo-title {
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text-strong);
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 .git-repo-path {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
-  max-width: 240px;
+  max-width: 280px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.git-branch-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.git-branch-select-icon {
+  position: absolute;
+  left: 8px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.git-branch-select {
+  height: 28px;
+  padding: 0 24px 0 26px;
+  font-size: 12px;
+  font-weight: 500;
+  min-width: 120px;
+  max-width: 220px;
+}
+.git-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 .git-btn {
   background: var(--bg-control);
@@ -1099,10 +1164,14 @@ html, body {
   border-radius: 6px;
   padding: 5px 10px;
   font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .git-btn:hover { border-color: var(--accent); background: var(--bg-control-hover); }
 .git-btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -1126,7 +1195,59 @@ html, body {
   color: var(--danger-fg);
 }
 .git-btn-danger:hover { background: var(--danger-subtle-hover); color: var(--danger-fg-hover); }
-.git-btn-sm { padding: 3px 7px; font-size: 11px; }
+.git-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.git-btn-ghost:hover {
+  background: var(--bg-control-hover);
+  border-color: transparent;
+  color: var(--text-strong);
+}
+.git-btn-sm {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+.git-btn-icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+}
+.git-btn-caret {
+  opacity: 0.7;
+  margin-left: -1px;
+}
+.git-btn-group {
+  display: inline-flex;
+  align-items: center;
+}
+.git-btn-group > .git-btn,
+.git-btn-group > .git-split-dropdown-wrap > .git-btn {
+  border-radius: 0;
+  margin-left: -1px;
+}
+.git-btn-group > .git-btn:first-child {
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+  margin-left: 0;
+}
+.git-btn-group > .git-btn:last-child,
+.git-btn-group > .git-split-dropdown-wrap:last-child > .git-btn {
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+.git-btn-group > .git-btn:hover,
+.git-btn-group > .git-split-dropdown-wrap > .git-btn:hover {
+  position: relative;
+  z-index: 2;
+}
+.git-split-caret {
+  padding: 0 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+}
 
 .git-select, .git-input, .git-textarea {
   background: var(--bg-input);
@@ -2806,7 +2927,9 @@ button.is-loading::before {
   z-index: 200;
 }
 .ghd-dropdown-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -2816,9 +2939,25 @@ button.is-loading::before {
   padding: 6px 12px;
   cursor: pointer;
 }
-.ghd-dropdown-item:hover {
+.ghd-dropdown-item:hover:not(:disabled) {
   background: var(--accent, #1f6feb);
   color: #fff;
+}
+.ghd-dropdown-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ghd-dropdown-item-danger {
+  color: var(--danger-fg, #f85149);
+}
+.ghd-dropdown-item-danger:hover:not(:disabled) {
+  background: var(--danger-subtle-hover, rgba(248, 81, 73, 0.2));
+  color: var(--danger-fg-hover, #ff7b72);
+}
+.ghd-dropdown-divider {
+  height: 1px;
+  background: var(--border, #30363d);
+  margin: 4px 0;
 }
 .ghd-dropdown-check {
   display: flex;
@@ -3480,4 +3619,37 @@ body.pr-standalone-window #prModal .pr-dialog {
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+}
+
+.gh-explore-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.gh-explore-page-info {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Standalone Explore Repositories Window */
+body.explore-standalone-window > *:not(#ghExploreModal):not(#toast):not(#toastContainer) {
+  display: none !important;
+}
+body.explore-standalone-window #ghExploreModal {
+  padding: 0;
+  background: var(--bg-canvas, #0d1117);
+}
+body.explore-standalone-window #ghExploreModal .ghd-dialog-explore {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
 }

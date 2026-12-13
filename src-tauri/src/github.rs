@@ -782,7 +782,7 @@ struct GhReleaseRaw {
 }
 
 const INSTALLER_EXTENSIONS: &[&str] = &[
-    ".dmg", ".pkg", ".exe", ".msi", ".deb", ".rpm", ".appimage", ".apk", ".ipa", ".snap",
+    ".dmg", ".pkg", ".exe", ".msi", ".deb", ".rpm", ".appimage", ".apk", ".aab", ".ipa", ".snap",
     ".flatpak", ".tar.gz", ".tgz", ".zip", ".7z", ".xz",
 ];
 

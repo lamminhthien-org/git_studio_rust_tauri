@@ -17,13 +17,15 @@ import './stashes-sync.js';
 import './searchable-select.js';
 import './events.js';
 import './ci.js';
-import './gh-explore.js';
+import { openExploreStandalone } from './gh-explore.js';
 
 // ---- Boot ----
 const urlParams = new URLSearchParams(window.location.search);
 const standaloneWindow = urlParams.get('window');
 if (standaloneWindow === 'pr') {
   document.body.classList.add('pr-standalone-window');
+} else if (standaloneWindow === 'explore') {
+  document.body.classList.add('explore-standalone-window');
 }
 
 applyTheme(appState.theme, { persist: false });
@@ -37,6 +39,10 @@ applyTheme(appState.theme, { persist: false });
       const prNumRaw = urlParams.get('prNumber');
       const prNumber = prNumRaw ? Number(prNumRaw) : null;
       openPrStandalone(Number.isFinite(prNumber) && prNumber > 0 ? prNumber : null);
+      return;
+    }
+    if (standaloneWindow === 'explore') {
+      openExploreStandalone();
       return;
     }
     if (standaloneWindow === 'repo') {

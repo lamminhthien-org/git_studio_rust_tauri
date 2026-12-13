@@ -59,7 +59,7 @@ let railRepoActionInFlight = false;
 
 function renderRail() {
   const accts = appState.accounts;
-  el.accountsCountBadge.textContent = accts.length ? `${accts.length} Account${accts.length > 1 ? 's' : ''}` : 'Accounts';
+  el.accountsCountBadge.textContent = accts.length ? String(accts.length) : '0';
   if (accts.length) {
     const def = getAccountById(appState.defaultAccountId) || accts[0];
     el.railAccountSummary.textContent = `Signed in: @${def.login}` + (accts.length > 1 ? ` (+${accts.length - 1} more)` : '');

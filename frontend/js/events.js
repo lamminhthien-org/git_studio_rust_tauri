@@ -69,6 +69,48 @@ if (repoAddDropdownBtn && repoAddMenu) {
   });
 }
 
+// Header dropdown menus (Branch actions, Push options, Open in, GitHub)
+const headerDropdownClosers = [];
+function closeAllHeaderDropdowns(exceptMenu) {
+  headerDropdownClosers.forEach(({ menu, close }) => {
+    if (menu !== exceptMenu) close();
+  });
+}
+function wireHeaderDropdown(btnId, menuId) {
+  const btn = document.getElementById(btnId);
+  const menu = document.getElementById(menuId);
+  if (!btn || !menu) return;
+  const close = () => {
+    menu.style.display = 'none';
+    btn.setAttribute('aria-expanded', 'false');
+  };
+  headerDropdownClosers.push({ menu, close });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = menu.style.display !== 'none';
+    closeAllHeaderDropdowns(menu);
+    if (isOpen) {
+      close();
+    } else {
+      menu.style.display = 'block';
+      btn.setAttribute('aria-expanded', 'true');
+    }
+  });
+  menu.addEventListener('click', () => close());
+  document.addEventListener('click', (e) => {
+    if (menu.style.display !== 'none' && !menu.contains(e.target) && !btn.contains(e.target)) {
+      close();
+    }
+  });
+}
+wireHeaderDropdown('gitBranchMenuBtn', 'gitBranchMenu');
+wireHeaderDropdown('gitPushMenuBtn', 'gitPushMenu');
+wireHeaderDropdown('gitOpenInMenuBtn', 'gitOpenInMenu');
+wireHeaderDropdown('gitGithubMenuBtn', 'gitGithubMenu');
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeAllHeaderDropdowns(null);
+});
+
 // Accounts modal events
 el.accountsModalCloseBtn.onclick = closeAccountsModal;
 el.accountsDoneBtn.onclick = closeAccountsModal;

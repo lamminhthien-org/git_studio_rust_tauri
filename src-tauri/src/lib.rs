@@ -1007,6 +1007,26 @@ async fn open_repo_window(
     Ok(())
 }
 
+#[tauri::command]
+async fn open_explore_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("explore") {
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "explore",
+        tauri::WebviewUrl::App("index.html?window=explore".into()),
+    )
+    .title("Explore GitHub Repositories")
+    .inner_size(1100.0, 760.0)
+    .min_inner_size(720.0, 520.0)
+    .resizable(true)
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = std::marker::PhantomData::<BranchInfo>;
@@ -1067,6 +1087,7 @@ pub fn run() {
             pr_create,
             open_pr_window,
             open_repo_window,
+            open_explore_window,
             git_status_and_creds,
             git_diff,
             git_stage,

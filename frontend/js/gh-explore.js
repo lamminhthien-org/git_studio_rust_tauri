@@ -1,4 +1,4 @@
-import { invoke, escapeHtml, parseRustError, showToast } from './utils.js';
+import { invoke, escapeHtml, openUrlInBrowser, parseRustError, showToast } from './utils.js';
 import { appState } from './state.js';
 
 const modal = document.getElementById('ghExploreModal');
@@ -15,13 +15,21 @@ const minStarsInput = document.getElementById('ghExploreMinStars');
 const sortSelect = document.getElementById('ghExploreSort');
 const hasReleasesCheck = document.getElementById('ghExploreHasReleases');
 const installerExtSelect = document.getElementById('ghExploreInstallerExt');
+const perPageSelect = document.getElementById('ghExplorePerPage');
 const searchBtn = document.getElementById('ghExploreSearchBtn');
 const statusEl = document.getElementById('ghExploreStatus');
 const resultsEl = document.getElementById('ghExploreResults');
 const releasePanelEl = document.getElementById('ghExploreReleasePanel');
+const paginationEl = document.getElementById('ghExplorePagination');
+const prevBtn = document.getElementById('ghExplorePrevBtn');
+const nextBtn = document.getElementById('ghExploreNextBtn');
+const pageInfoEl = document.getElementById('ghExplorePageInfo');
 
 let currentItems = [];
 let selectedFullName = null;
+let currentPage = 1;
+let totalCount = 0;
+let hasInitialLoaded = false;
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -37,12 +45,31 @@ function formatStars(n) {
   return String(n);
 }
 
-export function openGhExploreModal() {
-  if (!modal) return;
-  modal.classList.add('open');
+export async function openGhExploreModal() {
   const addMenu = document.getElementById('repoAddMenu');
   if (addMenu) addMenu.style.display = 'none';
+  try {
+    await invoke('open_explore_window');
+  } catch (err) {
+    if (!modal) return;
+    modal.classList.add('open');
+    if (queryInput) queryInput.focus();
+    if (!hasInitialLoaded) {
+      hasInitialLoaded = true;
+      runSearch(null, 1);
+    }
+  }
+}
+
+export function openExploreStandalone() {
+  if (!modal) return;
+  modal.classList.add('open');
+  if (closeBtn) closeBtn.style.display = 'none';
   if (queryInput) queryInput.focus();
+  if (!hasInitialLoaded) {
+    hasInitialLoaded = true;
+    runSearch(null, 1);
+  }
 }
 
 export function closeGhExploreModal() {
@@ -109,7 +136,7 @@ function renderReleasePanel(owner, repo, releases, loading = false, errorMsg = '
       const url = btn.getAttribute('data-download-url');
       if (!url) return;
       try {
-        await invoke('open_external_url', { url });
+        await openUrlInBrowser(url);
       } catch (err) {
         showToast('Failed to open download URL: ' + parseRustError(err).message);
       }
@@ -184,7 +211,7 @@ function renderResults() {
       const url = el.getAttribute('data-open-url');
       if (url) {
         try {
-          await invoke('open_external_url', { url });
+          await openUrlInBrowser(url);
         } catch (err) {
           showToast('Failed to open URL: ' + parseRustError(err).message);
         }
@@ -216,10 +243,29 @@ function renderResults() {
   });
 }
 
-async function runSearch(e) {
+function updatePagination(perPage) {
+  if (!paginationEl || !prevBtn || !nextBtn || !pageInfoEl) return;
+  if (!currentItems.length && currentPage === 1) {
+    paginationEl.style.display = 'none';
+    return;
+  }
+  paginationEl.style.display = 'flex';
+  const maxAccessible = Math.min(totalCount, 1000);
+  const totalPages = Math.max(1, Math.ceil(maxAccessible / perPage));
+  prevBtn.disabled = currentPage <= 1;
+  nextBtn.disabled = currentPage >= totalPages || currentItems.length < perPage;
+  pageInfoEl.textContent = `Page ${currentPage} of ${totalPages.toLocaleString()}`;
+}
+
+async function runSearch(e, pageOverride = null) {
   if (e) e.preventDefault();
   if (!searchBtn || !resultsEl) return;
+  currentPage = pageOverride !== null ? Math.max(1, pageOverride) : 1;
+  const perPage = Math.min(50, Math.max(10, Number(perPageSelect?.value || 10) || 10));
+
   searchBtn.disabled = true;
+  if (prevBtn) prevBtn.disabled = true;
+  if (nextBtn) nextBtn.disabled = true;
   if (statusEl) statusEl.textContent = 'Searching GitHub...';
   resultsEl.innerHTML = '<div class="gh-explore-empty">Searching GitHub repositories...</div>';
   if (releasePanelEl) releasePanelEl.style.display = 'none';
@@ -236,8 +282,8 @@ async function runSearch(e) {
     filename: (filenameInput?.value || '').trim() || null,
     sort: sortSelect?.value || 'stars',
     order: 'desc',
-    per_page: 25,
-    page: 1,
+    per_page: perPage,
+    page: currentPage,
     has_releases: hasReleases,
     installer_ext: hasReleases ? installerExtSelect?.value || 'any' : null,
     account_id: appState.defaultAccountId || null,
@@ -246,14 +292,22 @@ async function runSearch(e) {
   try {
     const res = await invoke('github_search_repositories', { params });
     currentItems = res.items || [];
+    totalCount = res.total_count || 0;
+    const startIdx = currentItems.length ? (currentPage - 1) * perPage + 1 : 0;
+    const endIdx = (currentPage - 1) * perPage + currentItems.length;
     if (statusEl) {
-      statusEl.textContent = `Showing ${currentItems.length} of ${res.total_count.toLocaleString()} results`;
+      statusEl.textContent = currentItems.length
+        ? `Showing ${startIdx}–${endIdx} of ${totalCount.toLocaleString()} results`
+        : `0 of ${totalCount.toLocaleString()} results`;
     }
     renderResults();
+    resultsEl.scrollTop = 0;
+    updatePagination(perPage);
   } catch (err) {
     const msg = parseRustError(err).message;
     if (statusEl) statusEl.textContent = 'Search failed';
     resultsEl.innerHTML = `<div class="gh-explore-empty">${escapeHtml(msg)}</div>`;
+    if (paginationEl) paginationEl.style.display = 'none';
   } finally {
     searchBtn.disabled = false;
   }
@@ -270,4 +324,11 @@ hasReleasesCheck?.addEventListener('change', () => {
     installerExtSelect.disabled = !hasReleasesCheck.checked;
   }
 });
-form?.addEventListener('submit', runSearch);
+form?.addEventListener('submit', (e) => runSearch(e, 1));
+perPageSelect?.addEventListener('change', () => runSearch(null, 1));
+prevBtn?.addEventListener('click', () => {
+  if (currentPage > 1) runSearch(null, currentPage - 1);
+});
+nextBtn?.addEventListener('click', () => {
+  runSearch(null, currentPage + 1);
+});
