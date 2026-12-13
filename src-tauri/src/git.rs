@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -57,6 +58,18 @@ impl GitErrorPayload {
     }
 }
 
+fn set_executable_permissions(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
 struct AskPassGuard {
     script_path: PathBuf,
     username: String,
@@ -69,8 +82,7 @@ impl AskPassGuard {
         let script = "#!/bin/sh\ncase \"$1\" in\n  *Username*|*username*) printf '%s\\n' \"$GIT_STUDIO_USERNAME\" ;;\n  *Password*|*password*) printf '%s\\n' \"$GIT_STUDIO_TOKEN\" ;;\n  *) printf '\\n' ;;\nesac\n";
         fs::write(&script_path, script)
             .map_err(|e| format!("Failed to create temporary credential helper: {e}"))?;
-        let perms = fs::Permissions::from_mode(0o700);
-        if let Err(e) = fs::set_permissions(&script_path, perms) {
+        if let Err(e) = set_executable_permissions(&script_path) {
             let _ = fs::remove_file(&script_path);
             return Err(format!("Failed to set permissions on credential helper: {e}"));
         }
@@ -2163,8 +2175,7 @@ impl TempFileGuard {
         let path = std::env::temp_dir().join(format!("{prefix}-{}", Uuid::new_v4()));
         fs::write(&path, content).map_err(|e| format!("Failed to create temporary file: {e}"))?;
         if executable {
-            let perms = fs::Permissions::from_mode(0o700);
-            if let Err(e) = fs::set_permissions(&path, perms) {
+            if let Err(e) = set_executable_permissions(&path) {
                 let _ = fs::remove_file(&path);
                 return Err(format!("Failed to set permissions on temporary script: {e}"));
             }
@@ -3147,7 +3158,7 @@ mod tests {
             "#!/bin/sh\nprintf 'created by hook\\n' > hook-created.txt\nexit 1\n",
         )
         .unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+        set_executable_permissions(&hook).unwrap();
     }
 
     fn recovery_workspace(error: String) -> (String, PathBuf) {
