@@ -30,6 +30,9 @@
           <span>Git Studio</span>
         </div>
         <div class="rail-header-actions">
+          <button id="openGhExploreBtn" class="git-btn git-btn-sm" title="Explore GitHub Repositories &amp; Releases" aria-label="Explore GitHub">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          </button>
           <button id="openThemeModalBtn" class="git-btn git-btn-sm" title="Change Theme (GitHub Color Schemes)" aria-label="Change Theme">
             <span id="themeBtnIcon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></span>
           </button>
@@ -53,6 +56,7 @@
           </button>
           <div id="repoAddMenu" class="ghd-dropdown-menu" style="display:none" role="menu">
             <button id="openCloneModalBtn" class="ghd-dropdown-item" type="button" role="menuitem">Clone Repository...</button>
+            <button id="openGhExploreMenuBtn" class="ghd-dropdown-item" type="button" role="menuitem">Explore GitHub Repositories...</button>
             <button id="openCreateRepoBtn" class="ghd-dropdown-item" type="button" role="menuitem">Create New Repository...</button>
             <button id="addLocalRepoBtn" class="ghd-dropdown-item" type="button" role="menuitem">Add Existing Repository...</button>
           </div>
@@ -710,6 +714,63 @@
         <span id="themeActiveSummary" style="font-size:12px;color:var(--muted)"></span>
         <div class="ghd-footer-right">
           <button id="themeDoneBtn" class="ghd-btn ghd-btn-primary">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GitHub Explorer Modal -->
+  <div id="ghExploreModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ghExploreModalTitle">
+    <div class="ghd-dialog ghd-dialog-explore">
+      <div class="ghd-dialog-header">
+        <div id="ghExploreModalTitle" class="ghd-dialog-title">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          Explore GitHub Repositories
+        </div>
+        <button id="ghExploreCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body gh-explore-body">
+        <form id="ghExploreForm" class="gh-explore-filters">
+          <div class="gh-explore-row-main">
+            <input id="ghExploreQuery" class="git-input" placeholder="Search keyword (e.g. git client, markdown editor)..." autocomplete="off" />
+            <select id="ghExploreSort" class="git-select" title="Sort by">
+              <option value="stars">Most Stars</option>
+              <option value="updated">Recently Updated</option>
+              <option value="forks">Most Forks</option>
+            </select>
+            <button id="ghExploreSearchBtn" type="submit" class="ghd-btn ghd-btn-primary">Search</button>
+          </div>
+          <div class="gh-explore-row-meta">
+            <input id="ghExploreAuthor" class="git-input" placeholder="Author (e.g. microsoft)" autocomplete="off" />
+            <input id="ghExploreTopic" class="git-input" placeholder="Tags / Topics (e.g. rust, tauri)" autocomplete="off" />
+            <input id="ghExploreLanguage" class="git-input" placeholder="Language (e.g. Rust)" autocomplete="off" />
+            <input id="ghExploreFilename" class="git-input" placeholder="File / Term (e.g. Cargo.toml)" autocomplete="off" />
+            <input id="ghExploreMinStars" class="git-input" type="number" min="0" step="100" value="100" placeholder="Min stars" title="Minimum stars" />
+          </div>
+          <div class="gh-explore-row-release">
+            <label class="gh-explore-check">
+              <input id="ghExploreHasReleases" type="checkbox" />
+              <span>Only repos with downloadable Release installers</span>
+            </label>
+            <select id="ghExploreInstallerExt" class="git-select" title="Installer file type" disabled>
+              <option value="any">Any installer (.dmg, .exe, .deb, .zip...)</option>
+              <option value=".dmg">.dmg (macOS)</option>
+              <option value=".pkg">.pkg (macOS)</option>
+              <option value=".exe">.exe (Windows)</option>
+              <option value=".msi">.msi (Windows)</option>
+              <option value=".deb">.deb (Linux)</option>
+              <option value=".AppImage">.AppImage (Linux)</option>
+              <option value=".zip">.zip</option>
+              <option value=".tar.gz">.tar.gz</option>
+            </select>
+            <span id="ghExploreStatus" class="gh-explore-status"></span>
+          </div>
+        </form>
+        <div class="gh-explore-split">
+          <div id="ghExploreResults" class="gh-explore-results">
+            <div class="gh-explore-empty">Enter keywords or filters and click Search to discover GitHub repositories.</div>
+          </div>
+          <div id="ghExploreReleasePanel" class="gh-explore-release-panel" style="display:none"></div>
         </div>
       </div>
     </div>

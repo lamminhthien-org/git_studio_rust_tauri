@@ -17,6 +17,7 @@ import './stashes-sync.js';
 import './searchable-select.js';
 import './events.js';
 import './ci.js';
+import './gh-explore.js';
 
 // ---- Boot ----
 const urlParams = new URLSearchParams(window.location.search);
