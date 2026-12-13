@@ -21,26 +21,26 @@ pub fn spawn_and_reap(mut cmd: std::process::Command) -> Result<(), String> {
     Ok(())
 }
 
-pub fn open_in_vscode(repo_path: &str) -> Result<(), String> {
-    let mut cmd = Command::new("code");
-    cmd.arg(repo_path);
-    if spawn_and_reap(cmd).is_ok() {
-        return Ok(());
+/// Opens `repo_path` in an editor, trying `cli` first and falling back to `open -a <app_name>`.
+pub fn open_in_editor(repo_path: &str, cli: Option<&str>, app_name: &str) -> Result<(), String> {
+    if let Some(bin) = cli {
+        let mut cmd = Command::new(bin);
+        cmd.arg(repo_path);
+        if spawn_and_reap(cmd).is_ok() {
+            return Ok(());
+        }
     }
     let mut open_cmd = Command::new("open");
-    open_cmd.args(["-a", "Visual Studio Code", repo_path]);
-    spawn_and_reap(open_cmd).map_err(|e| format!("Failed to open VS Code: {e}"))
+    open_cmd.args(["-a", app_name, repo_path]);
+    spawn_and_reap(open_cmd).map_err(|e| format!("Failed to open {app_name}: {e}"))
+}
+
+pub fn open_in_vscode(repo_path: &str) -> Result<(), String> {
+    open_in_editor(repo_path, Some("code"), "Visual Studio Code")
 }
 
 pub fn open_in_vsrustium(repo_path: &str) -> Result<(), String> {
-    let mut cmd = Command::new("vsrustium");
-    cmd.arg(repo_path);
-    if spawn_and_reap(cmd).is_ok() {
-        return Ok(());
-    }
-    let mut open_cmd = Command::new("open");
-    open_cmd.args(["-a", "VSRustium", repo_path]);
-    spawn_and_reap(open_cmd).map_err(|e| format!("Failed to open VSRustium: {e}"))
+    open_in_editor(repo_path, Some("vsrustium"), "VSRustium")
 }
 
 pub fn open_in_ghostty(repo_path: &str) -> Result<(), String> {
