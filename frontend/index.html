@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Git Studio</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('git-studio-theme') || 'dark';
+        var resolved = saved === 'system'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+          : saved;
+        document.documentElement.dataset.theme = resolved;
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles-settings.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Repository Rail -->
+    <aside class="repo-rail">
+      <div class="rail-header">
+        <div class="rail-brand">
+          <span class="rail-logo"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6"/><path d="M18 9a6 6 0 0 1-6 6H9"/></svg></span>
+          <span>Git Studio</span>
+        </div>
+        <div class="rail-header-actions">
+          <button id="openThemeModalBtn" class="git-btn git-btn-sm" title="Change Theme (GitHub Color Schemes)" aria-label="Change Theme">
+            <span id="themeBtnIcon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></span>
+          </button>
+          <button id="openAccountsBtn" class="git-btn git-btn-sm" title="Manage GitHub Accounts">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> <span id="accountsCountBadge">Accounts</span>
+          </button>
+          <button id="toggleRepoRailBtn" class="git-btn git-btn-sm" type="button" title="Collapse Repository List" aria-label="Collapse Repository List" aria-expanded="true">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="rail-search rail-filter-add-row">
+        <div class="rail-filter-wrap">
+          <span class="rail-filter-icon" aria-hidden="true"><svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+          <input id="repoFilterInput" class="git-input rail-filter-input" placeholder="Filter" autocomplete="off" />
+        </div>
+        <div class="rail-add-dropdown-wrap">
+          <button id="repoAddDropdownBtn" class="git-btn rail-add-btn" type="button" aria-haspopup="true" aria-expanded="false">
+            Add <span class="rail-add-caret"><svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+          </button>
+          <div id="repoAddMenu" class="ghd-dropdown-menu" style="display:none" role="menu">
+            <button id="openCloneModalBtn" class="ghd-dropdown-item" type="button" role="menuitem">Clone Repository...</button>
+            <button id="openCreateRepoBtn" class="ghd-dropdown-item" type="button" role="menuitem">Create New Repository...</button>
+            <button id="addLocalRepoBtn" class="ghd-dropdown-item" type="button" role="menuitem">Add Existing Repository...</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="repoList" class="rail-list"></div>
+
+      <div class="rail-footer">
+        <span id="railAccountSummary" class="rail-account-summary">No GitHub accounts signed in</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <!-- Empty / Welcome State -->
+      <div id="welcomeView" class="welcome-view">
+        <div class="welcome-card">
+          <div class="welcome-icon"><svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M6 9v6"/><path d="M18 9a6 6 0 0 1-6 6H9"/></svg></div>
+          <h1>Git Studio for macOS</h1>
+          <p>A dedicated Rust desktop Git client with multi-account GitHub authentication, repository cloning, cherry-picking, rebasing, and inline conflict resolution.</p>
+          <div class="welcome-actions">
+            <button id="welcomeAddRepoBtn" class="git-btn"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg> Add Local Repository</button>
+            <button id="welcomeCloneBtn" class="git-btn git-btn-primary"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg> Clone Repository</button>
+            <button id="welcomeCreateRepoBtn" class="git-btn">Create New Repository</button>
+            <button id="welcomeAccountsBtn" class="git-btn"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> GitHub Accounts</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Git Studio Active Repo View -->
+      <div id="gitStudioView" class="git-tab-shell" role="region" aria-label="Git Studio">
+        <div class="git-header">
+          <div class="git-header-left">
+            <div class="git-repo-title">
+              <span id="gitRepoName"></span>
+            </div>
+            <span id="gitRepoPath" class="git-repo-path"></span>
+            <select id="gitBranchSelect" class="git-select" title="Switch branch"></select>
+            <button id="gitNewBranchBtn" class="git-btn" title="Create new branch"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Branch</button>
+            <button id="gitRenameBranchBtn" class="git-btn" title="Rename current branch"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg> Rename</button>
+            <button id="gitDeleteBranchBtn" class="git-btn git-btn-danger" title="Delete current branch"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg> Delete Branch</button>
+            <button id="gitRebaseOpenBtn" class="git-btn" title="Rebase current branch"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg> Rebase</button>
+            <button id="gitPrOpenBtn" class="git-btn" title="View pull requests, comments, CI status and merge"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg> Pull Requests</button>
+            <button id="gitPrBadge" class="git-btn pr-badge-btn" style="display:none" title="CI status of this branch's pull request"></button>
+          </div>
+          <div class="git-header-right">
+            <button id="publishRepositoryBtn" class="git-btn git-btn-primary" style="display:none">Publish Repository</button>
+            <button id="gitFetchBtn" class="git-btn" title="Fetch all remotes"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> Fetch</button>
+            <button id="gitPullBtn" class="git-btn" title="Pull current branch"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg> Pull</button>
+            <button id="gitPushHeaderBtn" class="git-btn git-btn-primary" title="Push or Publish branch"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg> Push</button>
+            <button id="gitForcePushHeaderBtn" class="git-btn git-btn-danger" title="Force push current branch (git push --force)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Force Push</button>
+            <button id="gitRefreshBtn" class="git-btn" title="Refresh Git status"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
+            <button id="gitOpenVsCodeBtn" class="git-btn" title="Open repo in VS Code"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg> VS Code</button>
+            <button id="gitOpenVsRustiumBtn" class="git-btn" title="Open repo in VSRustium"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg> VSRustium</button>
+            <button id="gitOpenGhosttyBtn" class="git-btn" title="Open repo in Ghostty"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg> Ghostty</button>
+            <button id="gitOpenTerminalBtn" class="git-btn" title="Open repo in Terminal"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg> Terminal</button>
+            <button id="gitOpenFinderBtn" class="git-btn" title="Reveal in Finder"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg> Finder</button>
+            <button id="gitOpenGithubBtn" class="git-btn" title="Open repo on GitHub"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg> GitHub</button>
+            <button id="gitRepoSettingsBtn" class="git-btn" title="Repository Settings"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg> Settings</button>
+          </div>
+        </div>
+
+        <div id="gitCredBar" class="git-cred-bar ok"></div>
+        <div id="gitInProgressBar" class="git-inprogress-bar"></div>
+
+        <div id="gitBranchPanel" class="git-inline-panel">
+          <strong>New Branch:</strong>
+          <input id="gitNewBranchInput" class="git-input" placeholder="feature/my-branch" style="width:200px" />
+          <span style="color:var(--muted)">from</span>
+          <select id="gitNewBranchBase" class="git-select"></select>
+          <button id="gitCreateBranchConfirmBtn" class="git-btn git-btn-primary">Create &amp; Checkout</button>
+          <button id="gitBranchPanelCancelBtn" class="git-btn">Cancel</button>
+        </div>
+
+        <div id="gitRebasePanel" class="git-inline-panel">
+          <strong>Rebase current branch onto:</strong>
+          <select id="gitRebaseTargetSelect" class="git-select"></select>
+          <button id="gitRebaseConfirmBtn" class="git-btn git-btn-primary">Start Rebase</button>
+          <button id="gitRebaseCancelBtn" class="git-btn">Cancel</button>
+        </div>
+
+        <div class="git-tabs">
+          <button class="git-tab active" data-git-tab="changes">Changes <span id="gitChangesCount"></span></button>
+          <button class="git-tab" data-git-tab="history">History (Cherry-pick / Squash)</button>
+          <button class="git-tab" data-git-tab="stashes">Stashes <span id="gitStashesCount"></span></button>
+        </div>
+
+        <div id="gitTabChanges" class="git-workspace">
+          <div class="git-sidebar">
+            <div class="changes-filter-bar">
+              <button id="changesFilterBtn" class="changes-filter-btn" type="button" title="Filter Options" aria-expanded="false">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M.75 3h14.5a.75.75 0 0 1 0 1.5H.75a.75.75 0 0 1 0-1.5ZM3 7.75A.75.75 0 0 1 3.75 7h8.5a.75.75 0 0 1 0 1.5h-8.5A.75.75 0 0 1 3 7.75Zm3 4a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"/>
+                </svg>
+                <span class="changes-filter-caret"><svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+              </button>
+              <input id="changesFilterInput" class="changes-filter-input" type="text" placeholder="Filter" />
+              <div id="changesFilterPopover" class="changes-filter-popover" hidden>
+                <div class="changes-filter-popover-head">
+                  <span>Filter Options</span>
+                  <button id="changesFilterCloseBtn" class="changes-filter-close" type="button" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+                </div>
+                <label class="changes-filter-option"><input type="checkbox" data-filter-key="included" /> <span>Included in commit (<span id="filterCountIncluded">0</span>)</span></label>
+                <label class="changes-filter-option"><input type="checkbox" data-filter-key="excluded" /> <span>Excluded from commit (<span id="filterCountExcluded">0</span>)</span></label>
+                <label class="changes-filter-option"><input type="checkbox" data-filter-key="added" /> <span>New files (<span id="filterCountAdded">0</span>)</span></label>
+                <label class="changes-filter-option"><input type="checkbox" data-filter-key="modified" /> <span>Modified files (<span id="filterCountModified">0</span>)</span></label>
+                <label class="changes-filter-option"><input type="checkbox" data-filter-key="deleted" /> <span>Deleted files (<span id="filterCountDeleted">0</span>)</span></label>
+              </div>
+            </div>
+            <div class="changes-select-all-row" id="changesSelectAllRow">
+              <label class="changes-select-all-label">
+                <input type="checkbox" id="changesSelectAllCheckbox" class="changes-file-checkbox" checked />
+                <span id="changesSelectAllText">0 changed files</span>
+              </label>
+            </div>
+            <div class="git-list-scroll" id="gitChangesList"></div>
+            <div class="git-commit-box">
+              <input id="gitCommitSummary" class="git-input" placeholder="Commit summary (required)" />
+              <div class="git-commit-desc-wrap">
+                <textarea id="gitCommitDesc" class="git-textarea git-commit-desc-textarea" rows="2" placeholder="Description (optional)"></textarea>
+                <div class="git-commit-desc-toolbar">
+                  <button id="gitCoAuthorsToggleBtn" class="git-btn git-btn-sm git-commit-tool-btn" type="button" title="Add co-authors"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg></button>
+                  <div class="git-commit-gear-wrap">
+                    <button id="gitCommitGearBtn" class="git-btn git-btn-sm git-commit-tool-btn" type="button" title="Commit options" aria-haspopup="true" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+                    <div id="gitCommitGearMenu" class="ghd-dropdown-menu git-commit-gear-menu" style="display:none" role="menu">
+                      <label class="ghd-dropdown-check"><input id="gitOptPushAfter" type="checkbox" /> <span>Push after committing</span></label>
+                      <label class="ghd-dropdown-check"><input id="gitSkipHuskyCheck" type="checkbox" /> <span>Bypass Commit Hooks</span></label>
+                      <label class="ghd-dropdown-check"><input id="gitOptSignoff" type="checkbox" /> <span>Add Signed-off-by Trailer</span></label>
+                      <label class="ghd-dropdown-check"><input id="gitOptAllowEmpty" type="checkbox" /> <span>Allow Empty Commit</span></label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div id="gitCoAuthorsRow" class="git-coauthors-row" style="display:none">
+                <input id="gitCoAuthorsInput" class="git-input" placeholder="Co-Authors (@username)" autocomplete="off" />
+                <div id="gitCoAuthorsPopover" class="ghd-dropdown-menu git-coauthors-popover" style="display:none"></div>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button id="gitCommitBtn" class="git-btn git-btn-success" style="flex:1;justify-content:center"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Commit</button>
+                <button id="gitPublishBtn" class="git-btn git-btn-primary" style="flex:1;justify-content:center"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg> Push</button>
+                <button id="gitForcePushBtn" class="git-btn git-btn-danger" title="Force push current branch (git push --force)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Force</button>
+              </div>
+              <button id="gitChangesStashAllBtn" class="git-btn" style="width:100%;justify-content:center" title="Stash all current changes including untracked files (git stash push -u)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg> Stash All Changes</button>
+            </div>
+          </div>
+          <div class="git-diff-pane">
+            <div class="git-diff-head git-diff-head-bar">
+              <span id="gitChangesDiffHead" class="git-diff-head-title">Select a file to view code changes</span>
+              <div class="git-diff-head-actions">
+                <button id="gitChangesWrapBtn" type="button" class="git-btn git-btn-sm git-diff-wrap-btn" title="Toggle line wrapping" aria-pressed="false">Wrap</button>
+              </div>
+            </div>
+            <div id="gitChangesDiffBody" class="git-diff-body"><div class="git-empty">Select a changed file on the left to inspect its diff.</div></div>
+          </div>
+        </div>
+
+        <div id="gitTabHistory" class="git-workspace" style="display:none">
+          <div class="git-sidebar">
+            <div class="git-sidebar-toolbar">
+              <div style="display:flex;gap:6px;align-items:center">
+                <select id="gitHistoryBranchSelect" class="git-select" style="flex:1" title="View commits from branch"></select>
+                <button id="gitToggleSquashBtn" class="git-btn git-btn-sm" title="Squash last N commits"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg> Squash</button>
+              </div>
+              <div id="gitSquashBox" style="display:none;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid var(--border)">
+                <div style="display:flex;gap:6px;align-items:center;font-size:11.5px">
+                  <span>Squash last</span>
+                  <input id="gitSquashCount" class="git-input" type="number" min="2" max="50" value="2" style="width:60px" />
+                  <span>commits</span>
+                </div>
+                <input id="gitSquashMessage" class="git-input" placeholder="Squashed commit message" />
+                <button id="gitSquashConfirmBtn" class="git-btn git-btn-primary git-btn-sm">Squash Commits</button>
+              </div>
+            </div>
+            <div id="gitCommitSelectionBar" class="git-commit-selection-bar">
+              <span id="gitCommitSelectionLabel">0 commits selected</span>
+              <div style="display:flex;gap:5px">
+                <button id="gitSelectionCherryPickBtn" class="git-btn git-btn-primary git-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"/><line x1="12" x2="12" y1="3" y2="15"/><path d="m8 11 4 4 4-4"/></svg> Cherry-pick...</button>
+                <button id="gitSelectionClearBtn" class="git-btn git-btn-sm" title="Clear selection"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+              </div>
+            </div>
+            <div class="git-list-scroll git-commits-list" id="gitCommitsList"></div>
+          </div>
+          <div class="git-diff-pane">
+            <div id="gitHistoryDiffHead" class="git-diff-head">Select a commit to view diff (Shift+Click to select multiple)</div>
+            <div id="gitHistoryDiffBody" class="git-diff-body"><div class="git-empty">Click any commit on the left to inspect its changes, Shift+Click to select multiple commits, or click Cherry-pick to cherry-pick.</div></div>
+          </div>
+        </div>
+
+        <div id="gitTabStashes" class="git-workspace" style="display:none">
+          <div class="git-sidebar">
+            <div class="git-sidebar-toolbar">
+              <input id="gitStashMessage" class="git-input" placeholder="Stash message (optional)" />
+              <label class="git-checkbox-row">
+                <input id="gitStashUntracked" type="checkbox" checked />
+                <span>Include untracked files (-u)</span>
+              </label>
+              <label class="git-checkbox-row" title="Include untracked and ignored files (git stash push -a)">
+                <input id="gitStashAll" type="checkbox" />
+                <span>Include ignored files (-a / Stash All)</span>
+              </label>
+              <button id="gitStashPushBtn" class="git-btn git-btn-primary"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg> Stash Current Changes</button>
+            </div>
+            <div class="git-list-scroll" id="gitStashesList"></div>
+          </div>
+          <div class="git-diff-pane">
+            <div class="git-diff-head git-diff-head-bar">
+              <span id="gitStashDiffHead" class="git-diff-head-title">Select a stash to inspect</span>
+              <div class="git-diff-head-actions">
+                <button id="gitStashWrapBtn" type="button" class="git-btn git-btn-sm git-diff-wrap-btn" title="Toggle line wrapping" aria-pressed="false">Wrap</button>
+              </div>
+            </div>
+            <div id="gitStashDiffBody" class="git-diff-body"><div class="git-empty">Select a stash entry on the left to preview its diff.</div></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="repositoryModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="repositoryModalTitle">
+    <div class="ghd-dialog">
+      <div class="ghd-dialog-header">
+        <div id="repositoryModalTitle" class="ghd-dialog-title">Publish Repository</div>
+        <button id="repositoryCloseBtn" class="ghd-dialog-close" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div class="form-row">
+          <label for="repositoryAccount">GitHub Account / Owner</label>
+          <select id="repositoryAccount" class="git-select"></select>
+          <button id="repositoryAccountsBtn" class="git-btn">Manage Accounts</button>
+        </div>
+        <div class="form-row">
+          <label for="repositoryName">Repository Name</label>
+          <input id="repositoryName" class="git-input" placeholder="my-repository" maxlength="100" />
+        </div>
+        <div id="repositoryParentRow" class="form-row">
+          <label for="repositoryParent">Create Inside Folder</label>
+          <div style="display:flex;gap:8px">
+            <input id="repositoryParent" class="git-input" style="flex:1" placeholder="/Users/you/Code" />
+            <button id="repositoryBrowseBtn" class="ghd-btn">Choose…</button>
+          </div>
+        </div>
+        <label id="repositoryPublishRow" class="git-checkbox-row">
+          <input id="repositoryPublish" type="checkbox" checked />
+          <span>Publish to GitHub after creating</span>
+        </label>
+        <div id="repositoryRemoteFields">
+          <div class="form-row">
+            <label for="repositoryDescription">Description (optional)</label>
+            <input id="repositoryDescription" class="git-input" />
+          </div>
+          <label class="git-checkbox-row">
+            <input id="repositoryPrivate" type="checkbox" checked />
+            <span>Private repository</span>
+          </label>
+        </div>
+        <p id="repositoryHelp" style="color:var(--muted);font-size:12px"></p>
+        <div id="repositoryStatus" role="status" style="font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <div class="ghd-footer-right">
+          <button id="repositoryCancelBtn" class="ghd-btn">Cancel</button>
+          <button id="repositoryConfirmBtn" class="ghd-btn ghd-btn-primary">Publish Repository</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multi-Account GitHub Manager Modal -->
+  <div id="accountsModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="ghd-dialog wide">
+      <div class="ghd-dialog-header">
+        <div class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> GitHub Accounts (Multi-Account)</div>
+        <button id="accountsModalCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div class="acct-toolbar">
+          <span style="color:var(--muted);font-size:12px">Tokens are stored securely in macOS Keychain and injected per repository.</span>
+          <button id="importGhCliBtn" class="ghd-btn ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Import from gh CLI</button>
+        </div>
+
+        <div id="accountsList" class="acct-list"></div>
+
+        <div class="acct-add-box">
+          <div class="acct-mode-tabs">
+            <button class="acct-mode-tab active" data-acct-mode="pat"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg> Personal Access Token</button>
+            <button class="acct-mode-tab" data-acct-mode="oauth"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg> Browser Login (OAuth Device)</button>
+          </div>
+
+          <!-- PAT Form -->
+          <div id="acctPatForm" class="acct-form">
+            <div class="form-row">
+              <label>GitHub Host</label>
+              <input id="patHostInput" class="git-input" value="github.com" placeholder="github.com or github.company.com" />
+            </div>
+            <div class="form-row">
+              <label>Personal Access Token (classic <code>repo, read:user, user:email</code> or fine-grained)</label>
+              <input id="patTokenInput" class="git-input" type="password" placeholder="ghp_... or github_pat_..." autocomplete="off" />
+            </div>
+            <div style="display:flex;justify-content:flex-end">
+              <button id="patLoginBtn" class="ghd-btn ghd-btn-primary">Sign In with Token</button>
+            </div>
+          </div>
+
+          <!-- OAuth Device Flow Form -->
+          <div id="acctOauthForm" class="acct-form" style="display:none">
+            <div class="form-row">
+              <label>GitHub Host</label>
+              <input id="oauthHostInput" class="git-input" value="github.com" placeholder="github.com" />
+            </div>
+            <div class="form-row">
+              <label>GitHub OAuth App Client ID (with Device Flow enabled)</label>
+              <input id="oauthClientIdInput" class="git-input" placeholder="Ov23li..." />
+            </div>
+            <div id="oauthDeviceBox" class="oauth-device-box" style="display:none">
+              <div style="font-size:12px;color:var(--muted)">Enter this code on GitHub in your browser:</div>
+              <div id="oauthUserCode" class="oauth-code">----</div>
+              <div id="oauthPollStatus" style="font-size:12px;color:var(--accent-fg-strong)">Waiting for authorization...</div>
+              <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
+                <button id="oauthCopyCodeBtn" class="ghd-btn ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg> Copy Code</button>
+                <button id="oauthOpenBrowserBtn" class="ghd-btn ghd-btn-primary ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg> Open GitHub</button>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button id="oauthStartBtn" class="ghd-btn ghd-btn-primary">Start Browser Sign-In</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <div class="ghd-footer-right">
+          <button id="accountsDoneBtn" class="ghd-btn">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clone Repository Modal -->
+  <div id="cloneModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true">
+    <div class="ghd-dialog wide">
+      <div class="ghd-dialog-header">
+        <div class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg> Clone Repository</div>
+        <button id="cloneModalCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div class="form-row-inline">
+          <label style="min-width:110px">GitHub Account</label>
+          <select id="cloneAccountSelect" class="git-select" style="flex:1"></select>
+          <button id="cloneManageAccountsBtn" class="ghd-btn ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg> Account</button>
+        </div>
+
+        <div class="acct-mode-tabs">
+          <button class="acct-mode-tab active" data-clone-tab="github"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg> GitHub Repositories</button>
+          <button class="acct-mode-tab" data-clone-tab="url"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> URL</button>
+        </div>
+
+        <!-- GitHub Repo Picker Tab -->
+        <div id="cloneTabGithub" style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;gap:8px">
+            <input id="cloneRepoSearch" class="git-input" style="flex:1" placeholder="Filter your GitHub repositories..." autocomplete="off" />
+            <button id="cloneRefreshReposBtn" class="ghd-btn ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> Refresh</button>
+          </div>
+          <div id="cloneGithubRepoList" class="ghd-branch-list" style="max-height:220px"></div>
+        </div>
+
+        <!-- URL Tab -->
+        <div id="cloneTabUrl" style="display:none;flex-direction:column;gap:8px">
+          <div class="form-row">
+            <label>Repository URL (HTTPS or SSH)</label>
+            <input id="cloneUrlInput" class="git-input" placeholder="https://github.com/owner/repo.git" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label>Clone Into Folder</label>
+          <div style="display:flex;gap:8px">
+            <input id="cloneParentDirInput" class="git-input" style="flex:1" placeholder="/Users/you/Code" />
+            <button id="cloneBrowseDirBtn" class="ghd-btn">Choose…</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label>Folder Name</label>
+          <input id="cloneFolderNameInput" class="git-input" placeholder="my-repo" />
+        </div>
+
+        <label class="git-checkbox-row">
+          <input id="cloneConfigureIdentity" type="checkbox" checked />
+          <span>Bind selected GitHub account &amp; set local <code>user.name</code> / <code>user.email</code></span>
+        </label>
+      </div>
+      <div class="ghd-dialog-footer">
+        <span id="cloneStatusText" style="font-size:12px;color:var(--muted)"></span>
+        <div class="ghd-footer-right">
+          <button id="cloneCancelBtn" class="ghd-btn">Cancel</button>
+          <button id="cloneConfirmBtn" class="ghd-btn ghd-btn-primary"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg> Clone Repository</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cherry-pick Target Branch Popup -->
+  <div id="gitCherryPickModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gitCpModalTitle">
+    <div class="ghd-dialog">
+      <div class="ghd-dialog-header">
+        <div id="gitCpModalTitle" class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="18" r="3"/><line x1="12" x2="12" y1="3" y2="15"/><path d="m8 11 4 4 4-4"/></svg> Cherry-pick commit</div>
+        <button id="gitCpModalCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div id="gitCpCommitPreview" class="ghd-commit-preview"></div>
+        <div class="ghd-filter-wrap">
+          <span class="ghd-filter-icon" aria-hidden="true"><svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+          <input id="gitCpBranchFilter" class="ghd-filter-input" type="text" placeholder="Filter branches" autocomplete="off" />
+        </div>
+        <div id="gitCpBranchList" class="ghd-branch-list"></div>
+        <div id="gitCpCallout" class="ghd-callout">Select a target branch to copy the selected commit(s) to.</div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <div class="ghd-footer-right">
+          <button id="gitCpCancelBtn" class="ghd-btn">Cancel</button>
+          <button id="gitCpConfirmBtn" class="ghd-btn ghd-btn-primary" disabled>Copy commit</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conflict Resolution Popup -->
+  <div id="gitConflictModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gitConflictModalTitle">
+    <div class="ghd-dialog wide">
+      <div class="ghd-dialog-header">
+        <div id="gitConflictModalTitle" class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Resolve conflicts before cherry-picking</div>
+        <button id="gitConflictModalCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div id="gitConflictIntro" style="font-size:12.5px;color:var(--muted)">
+          Open the conflicted files in VS Code or resolve them inline below, then continue.
+        </div>
+        <div id="gitConflictSummaryBar" class="ghd-conflict-summary unresolved">
+          <span id="gitConflictSummaryText">Checking conflicts...</span>
+          <button id="gitConflictRecheckBtn" class="ghd-btn ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> Re-check</button>
+        </div>
+        <div id="gitConflictFilesList" class="ghd-conflict-list"></div>
+        <div id="gitInlineResolver" class="ghd-inline-resolver">
+          <div class="ghd-resolver-head">
+            <strong id="gitResolverFileName" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px"></strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button id="gitResolverUseOursBtn" class="ghd-btn ghd-btn-sm">Use Current (Ours)</button>
+              <button id="gitResolverUseTheirsBtn" class="ghd-btn ghd-btn-sm">Use Incoming (Theirs)</button>
+              <button id="gitResolverCloseBtn" class="ghd-btn ghd-btn-sm">Hide editor</button>
+            </div>
+          </div>
+          <div id="gitResolverHunks" class="ghd-hunks-list"></div>
+          <textarea id="gitResolverTextarea" class="ghd-resolver-textarea" spellcheck="false"></textarea>
+          <div class="ghd-resolver-foot">
+            <span id="gitResolverMarkerStatus">0 conflict markers remaining</span>
+            <button id="gitResolverSaveBtn" class="ghd-btn ghd-btn-success ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Save &amp; Mark Resolved</button>
+          </div>
+        </div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <button id="gitConflictAbortBtn" class="ghd-btn ghd-btn-danger">Abort Cherry-pick</button>
+        <div class="ghd-footer-right">
+          <button id="gitConflictCloseFooterBtn" class="ghd-btn">Close</button>
+          <button id="gitConflictContinueBtn" class="ghd-btn ghd-btn-success" disabled>Continue Cherry-pick</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Commit Context Menu -->
+  <div id="gitCommitContextMenu" class="git-context-menu" role="menu" aria-hidden="true"></div>
+
+  <!-- History Action Modal (Create Branch / Create Tag / Amend / Squash / Reset) -->
+  <div id="gitHistoryActionModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gitHistActionTitle">
+    <div class="ghd-dialog">
+      <div class="ghd-dialog-header">
+        <div id="gitHistActionTitle" class="ghd-dialog-title">Commit Action</div>
+        <button id="gitHistActionCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div id="gitHistActionCommitPreview" class="ghd-commit-preview"></div>
+        <div id="gitHistActionFields" style="display:flex;flex-direction:column;gap:10px"></div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <div class="ghd-footer-right">
+          <button id="gitHistActionCancelBtn" class="ghd-btn">Cancel</button>
+          <button id="gitHistActionConfirmBtn" class="ghd-btn ghd-btn-primary">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Branch Modal -->
+  <div id="gitRenameBranchModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gitRenameBranchTitle">
+    <div class="ghd-dialog">
+      <div class="ghd-dialog-header">
+        <div id="gitRenameBranchTitle" class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg> Rename Branch</div>
+        <button id="gitRenameBranchCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div id="gitRenameBranchMessage" style="font-size:12.5px;color:var(--text-secondary)"></div>
+        <input id="gitRenameBranchInput" class="ghd-input" type="text" placeholder="New branch name" autocomplete="off" spellcheck="false" />
+        <div id="gitRenameBranchError" style="display:none;font-size:12px;color:var(--danger-fg,#f85149);background:var(--danger-subtle);border:1px solid var(--danger-muted);border-radius:6px;padding:8px 10px"></div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <div class="ghd-footer-right">
+          <button id="gitRenameBranchCancelBtn" class="ghd-btn">Cancel</button>
+          <button id="gitRenameBranchConfirmBtn" class="ghd-btn ghd-btn-primary">Rename Branch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Branch Warning Modal -->
+  <div id="gitDeleteBranchModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gitDeleteBranchTitle">
+    <div class="ghd-dialog">
+      <div class="ghd-dialog-header">
+        <div id="gitDeleteBranchTitle" class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Delete Branch</div>
+        <button id="gitDeleteBranchCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div id="gitDeleteBranchMessage" class="ghd-callout" style="border-color:var(--danger-muted);background:var(--danger-subtle);color:var(--danger-fg-bright,#ff7b72)"></div>
+        <div id="gitDeleteBranchTargetNote" style="font-size:12.5px;color:var(--text-secondary)"></div>
+        <label class="git-checkbox-row">
+          <input id="gitDeleteBranchForceCheck" type="checkbox" />
+          <span>Force delete (delete even if branch has unmerged commits)</span>
+        </label>
+        <div id="gitDeleteBranchError" style="display:none;font-size:12px;color:var(--danger-fg,#f85149);background:var(--danger-subtle);border:1px solid var(--danger-muted);border-radius:6px;padding:8px 10px"></div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <div class="ghd-footer-right">
+          <button id="gitDeleteBranchCancelBtn" class="ghd-btn">Cancel</button>
+          <button id="gitDeleteBranchConfirmBtn" class="ghd-btn ghd-btn-danger">Delete Branch</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pull Requests Modal -->
+  <div id="prModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="prModalTitle">
+    <div class="ghd-dialog pr-dialog">
+      <div class="ghd-dialog-header">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0">
+          <button id="prBackBtn" class="ghd-btn ghd-btn-sm" style="display:none"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg> Back</button>
+          <div id="prModalTitle" class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg> Pull Requests</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button id="prRefreshBtn" class="ghd-btn ghd-btn-sm" title="Refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
+          <button id="prOpenWebBtn" class="ghd-btn ghd-btn-sm" title="Open on GitHub">GitHub <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
+          <button id="prPopoutBtn" class="ghd-btn ghd-btn-sm" title="Pop out to new window" aria-label="Pop out to new window"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 15 15 9"/><path d="M10 9h5v5"/></svg></button>
+          <button id="prCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        </div>
+      </div>
+      <div id="prListView" class="ghd-dialog-body">
+        <div class="pr-toolbar">
+          <div class="pr-seg" id="prStateSeg">
+            <button data-pr-state="open" class="active">Open</button>
+            <button data-pr-state="closed">Closed</button>
+            <button data-pr-state="all">All</button>
+          </div>
+          <input id="prFilterInput" class="ghd-filter-input" type="text" placeholder="Filter by title, #number, author or branch" autocomplete="off" style="flex:1" />
+        </div>
+        <div id="prList" class="pr-list"></div>
+      </div>
+      <div id="prDetailView" class="ghd-dialog-body" style="display:none"></div>
+    </div>
+  </div>
+
+  <!-- Repository Settings Modal -->
+  <div id="repoSettingsModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="repoSettingsModalTitle">
+    <div class="ghd-dialog wide repo-settings-dialog">
+      <div class="ghd-dialog-header">
+        <div id="repoSettingsModalTitle" class="ghd-dialog-title">Repository Settings</div>
+        <button id="repoSettingsCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body repo-settings-body">
+        <div class="repo-settings-sidebar" role="tablist" aria-label="Repository Settings Sections">
+          <button type="button" class="repo-settings-tab active" data-tab="remote" role="tab" aria-selected="true">Remote</button>
+          <button type="button" class="repo-settings-tab" data-tab="ignored" role="tab" aria-selected="false">Ignored Files</button>
+          <button type="button" class="repo-settings-tab" data-tab="git-config" role="tab" aria-selected="false">Git Config</button>
+        </div>
+        <div class="repo-settings-content">
+          <div id="repoSettingsTabRemote" class="repo-settings-panel active" data-tab-panel="remote">
+            <div class="ghd-field">
+              <label for="repoSettingsRemoteUrl">Primary Remote Repository (origin) URL</label>
+              <input id="repoSettingsRemoteUrl" type="text" placeholder="https://github.com/owner/repo.git" autocomplete="off" />
+            </div>
+            <div class="ghd-field">
+              <label for="repoSettingsAccount">Account</label>
+              <select id="repoSettingsAccount"></select>
+              <div class="repo-settings-hint">The account used for GitHub API requests and HTTPS authentication. This does not change your Git author name or email.</div>
+            </div>
+          </div>
+          <div id="repoSettingsTabIgnored" class="repo-settings-panel" data-tab-panel="ignored">
+            <div class="ghd-field" style="flex:1;display:flex;flex-direction:column;">
+              <label for="repoSettingsGitignore">Ignored Files (.gitignore)</label>
+              <textarea id="repoSettingsGitignore" class="repo-settings-textarea" spellcheck="false" placeholder="# Add patterns to ignore..."></textarea>
+            </div>
+          </div>
+          <div id="repoSettingsTabGitConfig" class="repo-settings-panel" data-tab-panel="git-config">
+            <div class="ghd-field">
+              <label for="repoSettingsGitUserName">Name (user.name)</label>
+              <input id="repoSettingsGitUserName" type="text" placeholder="Your Name" autocomplete="off" />
+            </div>
+            <div class="ghd-field">
+              <label for="repoSettingsGitUserEmail">Email (user.email)</label>
+              <input id="repoSettingsGitUserEmail" type="email" placeholder="you@example.com" autocomplete="off" />
+              <div class="repo-settings-hint">Stored in this repository's local .git/config and overrides your global Git config.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <button id="repoSettingsCancelBtn" class="ghd-btn">Cancel</button>
+        <button id="repoSettingsSaveBtn" class="ghd-btn ghd-btn-primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Appearance / Theme Modal -->
+  <div id="themeModal" class="ghd-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle">
+    <div class="ghd-dialog wide">
+      <div class="ghd-dialog-header">
+        <div id="themeModalTitle" class="ghd-dialog-title"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg> Appearance &amp; Theme</div>
+        <button id="themeModalCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      </div>
+      <div class="ghd-dialog-body">
+        <div class="theme-intro">
+          Choose how Git Studio looks using GitHub Primer color schemes, or sync automatically with your macOS appearance.
+        </div>
+        <div id="themeGrid" class="theme-grid" role="radiogroup" aria-label="Theme selection"></div>
+      </div>
+      <div class="ghd-dialog-footer">
+        <span id="themeActiveSummary" style="font-size:12px;color:var(--muted)"></span>
+        <div class="ghd-footer-right">
+          <button id="themeDoneBtn" class="ghd-btn ghd-btn-primary">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast"></div>
+
+  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/settings-modal.js"></script>
+  <script type="module" src="js/menu-actions.js"></script>
+</body>
+</html>

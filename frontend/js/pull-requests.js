@@ -1,0 +1,874 @@
+import { debounce, escapeHtml, invoke, openUrlInBrowser, parseRustError, showToast } from './utils.js';
+import { getActiveRepo, gitState } from './state.js';
+import { withLoading } from './repository.js';
+import { refreshAllGit } from './stashes-sync.js';
+import { pollBranchCi } from './ci.js';
+
+// ---- Pull Requests ----
+const prUI = {
+  modal: document.getElementById('prModal'),
+  title: document.getElementById('prModalTitle'),
+  backBtn: document.getElementById('prBackBtn'),
+  refreshBtn: document.getElementById('prRefreshBtn'),
+  webBtn: document.getElementById('prOpenWebBtn'),
+  popoutBtn: document.getElementById('prPopoutBtn'),
+  closeBtn: document.getElementById('prCloseBtn'),
+  listView: document.getElementById('prListView'),
+  detailView: document.getElementById('prDetailView'),
+  list: document.getElementById('prList'),
+  filter: document.getElementById('prFilterInput'),
+  stateSeg: document.getElementById('prStateSeg'),
+};
+const prState = { listState: 'open', pulls: [], webUrl: '', number: null, tab: 'conversation', detail: null, comments: null, checks: null, checksTimer: null, expandedChecks: new Set() };
+let prListSeq = 0;
+let prDetailSeq = 0;
+let prChecksPendingVisible = false;
+
+function prArgs(extra) {
+  const active = getActiveRepo();
+  return Object.assign({ repoPath: gitState.repoRoot || (active && active.path), accountId: (active && active.accountId) || null }, extra || {});
+}
+
+function prRelTime(iso) {
+  if (!iso) return '';
+  const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]];
+  for (const [name, size] of units) {
+    if (secs >= size) { const n = Math.floor(secs / size); return n + ' ' + name + (n > 1 ? 's' : '') + ' ago'; }
+  }
+  return 'just now';
+}
+
+function prStatus(pr) {
+  if (pr.merged) return 'merged';
+  if (pr.state === 'closed') return 'closed';
+  return pr.draft ? 'draft' : 'open';
+}
+
+function prCheckIcon(state) {
+  return {
+    success: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+    failure: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    pending: '●',
+    skipped: '⊘'
+  }[state] || '○';
+}
+
+function prStopPolling() {
+  if (prState.checksTimer) {
+    clearTimeout(prState.checksTimer);
+    prState.checksTimer = null;
+  }
+  prChecksPendingVisible = false;
+}
+
+function schedulePrChecksPoll(seq) {
+  prStopPolling();
+  if (seq !== prDetailSeq || !prUI.modal.classList.contains('open') || !prState.detail) return;
+  if (document.hidden) {
+    prChecksPendingVisible = true;
+    return;
+  }
+  prState.checksTimer = setTimeout(() => {
+    prState.checksTimer = null;
+    refreshPrChecks(seq);
+  }, 15000);
+}
+
+function closePrModal() {
+  prDetailSeq += 1;
+  prListSeq += 1;
+  prStopPolling();
+  prState.number = null;
+  prState.detail = null;
+  prState.comments = null;
+  prState.checks = null;
+  prState.expandedChecks.clear();
+  if (prUI.detailView) prUI.detailView.innerHTML = '';
+  prUI.modal.classList.remove('open');
+}
+
+function openPrModal() {
+  if (!getActiveRepo()) return;
+  prUI.modal.classList.add('open');
+  showPrList();
+}
+
+function openPrStandalone(prNumber) {
+  if (prUI.popoutBtn) prUI.popoutBtn.style.display = 'none';
+  if (prUI.closeBtn) prUI.closeBtn.style.display = 'none';
+  prUI.modal.classList.add('open');
+  if (prNumber) {
+    openPrDetail(prNumber);
+  } else {
+    showPrList();
+  }
+}
+
+function showPrList() {
+  prDetailSeq += 1;
+  prStopPolling();
+  prState.number = null;
+  prUI.title.textContent = '🔃 Pull Requests';
+  prUI.backBtn.style.display = 'none';
+  prUI.listView.style.display = '';
+  prUI.detailView.style.display = 'none';
+  loadPrList();
+}
+
+async function loadPrList() {
+  const seq = ++prListSeq;
+  prUI.list.innerHTML = '<div class="pr-empty">Loading pull requests…</div>';
+  try {
+    const data = await invoke('pr_list', prArgs({ state: prState.listState }));
+    if (seq !== prListSeq || !prUI.modal.classList.contains('open')) return;
+    prState.pulls = data.pulls || [];
+    prState.webUrl = data.webUrl || '';
+    renderPrList();
+  } catch (err) {
+    if (seq !== prListSeq || !prUI.modal.classList.contains('open')) return;
+    prUI.list.innerHTML = '<div class="pr-empty pr-error">' + escapeHtml(parseRustError(err).message) + '</div>';
+  }
+}
+
+function renderPrList() {
+  const q = prUI.filter.value.trim().toLowerCase();
+  const rows = prState.pulls.filter((pr) => !q ||
+    ('#' + pr.number + ' ' + pr.title + ' ' + pr.author + ' ' + pr.headRef + ' ' + pr.baseRef).toLowerCase().includes(q));
+  if (!rows.length) {
+    prUI.list.innerHTML = '<div class="pr-empty">No pull requests found.</div>';
+    return;
+  }
+  prUI.list.innerHTML = '';
+  rows.forEach((pr) => {
+    const st = prStatus(pr);
+    const row = document.createElement('div');
+    row.className = 'pr-row';
+    const labels = (pr.labels || []).map((l) => '<span class="pr-label">' + escapeHtml(l.name) + '</span>').join('');
+    row.innerHTML =
+      '<span class="pr-icon ' + st + '">' + (st === 'merged' ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>' : '⇅') + '</span>' +
+      '<div style="min-width:0;flex:1"><div class="pr-row-title">' + escapeHtml(pr.title) + (pr.draft ? ' <span class="pr-label">Draft</span>' : '') + labels + '</div>' +
+      '<div class="pr-row-meta">#' + pr.number + ' opened ' + escapeHtml(prRelTime(pr.createdAt)) + ' by ' + escapeHtml(pr.author) +
+      ' · ' + escapeHtml(pr.headRef) + ' → ' + escapeHtml(pr.baseRef) + '</div></div>';
+    row.onclick = () => openPrDetail(pr.number);
+    prUI.list.appendChild(row);
+  });
+}
+
+async function openPrDetail(number, tab) {
+  prStopPolling();
+  prState.number = number;
+  prState.tab = tab || 'conversation';
+  prState.expandedChecks = new Set();
+  prState.collapsedFiles = new Set();
+  prState.fileFilter = '';
+  prState.selectedFile = null;
+  prState.showFileTree = true;
+  prState.detail = prState.comments = prState.checks = prState.files = null;
+  prUI.backBtn.style.display = '';
+  prUI.listView.style.display = 'none';
+  prUI.detailView.style.display = '';
+  prUI.title.textContent = '🔃 Pull Request #' + number;
+  prUI.detailView.innerHTML = '<div class="pr-empty">Loading…</div>';
+  await reloadPrDetail();
+}
+
+async function reloadPrDetail() {
+  const number = prState.number;
+  if (number == null) return;
+  const seq = ++prDetailSeq;
+  prStopPolling();
+  try {
+    const detail = await invoke('pr_detail', prArgs({ number }));
+    if (seq !== prDetailSeq || prState.number !== number || !prUI.modal.classList.contains('open')) return;
+    prState.detail = detail;
+    renderPrDetail();
+    const [comments, checks, files] = await Promise.all([
+      invoke('pr_comments', prArgs({ number })).catch((e) => ({ error: parseRustError(e).message })),
+      invoke('pr_checks', prArgs({ sha: detail.headSha })).catch((e) => ({ error: parseRustError(e).message })),
+      invoke('pr_files', prArgs({ number })).catch((e) => ({ error: parseRustError(e).message })),
+    ]);
+    if (seq !== prDetailSeq || prState.number !== number || !prUI.modal.classList.contains('open')) return;
+    prState.comments = comments;
+    prState.checks = checks;
+    prState.files = files;
+    if (Array.isArray(files) && files.length > 1 && prState.collapsedFiles.size === 0) {
+      files.slice(1).forEach((f) => prState.collapsedFiles.add(f.filename));
+    }
+    renderPrDetail();
+    if (checks && checks.overall === 'pending' && detail.state === 'open') {
+      schedulePrChecksPoll(seq);
+    }
+  } catch (err) {
+    if (seq !== prDetailSeq || prState.number !== number || !prUI.modal.classList.contains('open')) return;
+    prUI.detailView.innerHTML = '<div class="pr-empty pr-error">' + escapeHtml(parseRustError(err).message) + '</div>';
+  }
+}
+
+async function refreshPrChecks(seq = prDetailSeq) {
+  const d = prState.detail;
+  if (seq !== prDetailSeq || !d || !prUI.modal.classList.contains('open') || prState.number !== d.number) {
+    prStopPolling();
+    return;
+  }
+  if (document.hidden) {
+    prChecksPendingVisible = true;
+    return;
+  }
+  try {
+    const checks = await invoke('pr_checks', prArgs({ sha: d.headSha }));
+    if (seq !== prDetailSeq || prState.number !== d.number || !prUI.modal.classList.contains('open')) return;
+    prState.checks = checks;
+    if (!prUI.detailView.contains(document.activeElement) || document.activeElement.tagName === 'BODY') renderPrDetail();
+    if (checks && checks.overall === 'pending' && d.state === 'open') {
+      schedulePrChecksPoll(seq);
+    } else {
+      prStopPolling();
+    }
+  } catch {
+    if (seq === prDetailSeq && prUI.modal.classList.contains('open') && prState.detail?.state === 'open') {
+      schedulePrChecksPoll(seq);
+    }
+  }
+}
+
+function isSafeHttpUrl(url) {
+  return /^https?:\/\/[^\s<>"']+$/i.test(url || '');
+}
+
+function renderMdInline(raw) {
+  if (!raw) return '';
+  const slots = [];
+  const stash = (html) => {
+    const id = '\x00MD' + slots.length + '\x00';
+    slots.push(html);
+    return id;
+  };
+  let s = String(raw);
+  // Inline code first so contents are not parsed as markdown.
+  s = s.replace(/`([^`\n]+)`/g, (_, code) => stash('<code>' + escapeHtml(code) + '</code>'));
+  // Safe HTML <img> tags (e.g. GitHub user-attachment screenshots).
+  s = s.replace(/<img\b([^>]*?)\/?>/gi, (full, attrs) => {
+    const srcM = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs);
+    if (!srcM || !isSafeHttpUrl(srcM[1])) return full;
+    const altM = /\balt\s*=\s*["']([^"']*)["']/i.exec(attrs);
+    return stash('<img class="pr-md-img" src="' + escapeHtml(srcM[1]) + '" alt="' + escapeHtml(altM ? altM[1] : '') + '" loading="lazy" />');
+  });
+  // Markdown images ![alt](url)
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (full, alt, url) => {
+    if (!isSafeHttpUrl(url)) return full;
+    return stash('<img class="pr-md-img" src="' + escapeHtml(url) + '" alt="' + escapeHtml(alt) + '" loading="lazy" />');
+  });
+  // Markdown links [label](url)
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (full, label, url) => {
+    if (!isSafeHttpUrl(url)) return full;
+    return stash('<a class="pr-md-link" data-open-url="' + escapeHtml(url) + '" title="' + escapeHtml(url) + '">' + renderMdInline(label) + '</a>');
+  });
+  // Bare http(s) URLs
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>()]+)(?=[)\s.,;:!?]*(?:\s|$))/g, (_, pre, url) => {
+    return pre + stash('<a class="pr-md-link" data-open-url="' + escapeHtml(url) + '" title="' + escapeHtml(url) + '">' + escapeHtml(url) + '</a>');
+  });
+
+  s = escapeHtml(s);
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+  s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  s = s.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, '$1<em>$2</em>');
+  return s.replace(/\x00MD(\d+)\x00/g, (_, i) => slots[Number(i)]);
+}
+
+function renderPrBody(text) {
+  if (!text || !text.trim()) return '';
+  const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const isBlockStart = (l) => /^\s*(```|#{1,6}\s|>\s?|[-*+]\s|\d+\.\s|([-*_])\s*\2\s*\2[\s\2]*$)/.test(l);
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i++; continue; }
+
+    // Fenced code block
+    const fence = /^\s*```(.*)$/.exec(line);
+    if (fence) {
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        code.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push('<pre class="pr-md-pre"><code>' + escapeHtml(code.join('\n')) + '</code></pre>');
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+      out.push('<hr class="pr-md-hr" />');
+      i++;
+      continue;
+    }
+
+    // Heading
+    const heading = /^\s*(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      const lvl = heading[1].length;
+      out.push('<h' + lvl + ' class="pr-md-h">' + renderMdInline(heading[2]) + '</h' + lvl + '>');
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const q = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        q.push(lines[i].replace(/^\s*>\s?/, ''));
+        i++;
+      }
+      out.push('<blockquote class="pr-md-quote">' + renderPrBody(q.join('\n')) + '</blockquote>');
+      continue;
+    }
+
+    // GFM Table
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i + 1])) {
+      const splitRow = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const headers = splitRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      out.push('<table class="pr-md-table"><thead><tr>' +
+        headers.map((h) => '<th>' + renderMdInline(h) + '</th>').join('') +
+        '</tr></thead><tbody>' +
+        rows.map((r) => '<tr>' + headers.map((_, idx) => '<td>' + renderMdInline(r[idx] || '') + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table>');
+      continue;
+    }
+
+    // Unordered / ordered list
+    const ulMatch = /^\s*[-*+]\s+(.*)$/.exec(line);
+    const olMatch = /^\s*\d+\.\s+(.*)$/.exec(line);
+    if (ulMatch || olMatch) {
+      const tag = ulMatch ? 'ul' : 'ol';
+      const re = ulMatch ? /^\s*[-*+]\s+(.*)$/ : /^\s*\d+\.\s+(.*)$/;
+      const items = [];
+      while (i < lines.length) {
+        const m = re.exec(lines[i]);
+        if (!m) break;
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(m[1]);
+        if (task) {
+          const checked = task[1].toLowerCase() === 'x';
+          items.push('<li class="pr-md-task"><input type="checkbox" disabled' + (checked ? ' checked' : '') + ' /> ' + renderMdInline(task[2]) + '</li>');
+        } else {
+          items.push('<li>' + renderMdInline(m[1]) + '</li>');
+        }
+        i++;
+      }
+      out.push('<' + tag + ' class="pr-md-list">' + items.join('') + '</' + tag + '>');
+      continue;
+    }
+
+    // Paragraph
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) {
+      para.push(lines[i]);
+      i++;
+    }
+    out.push('<p class="pr-md-p">' + para.map(renderMdInline).join('<br />') + '</p>');
+  }
+  return out.join('');
+}
+
+function renderPrHunk(hunk) {
+  if (!hunk) return '';
+  const lines = hunk.split('\n').slice(-6).map((l) => {
+    const cls = l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
+    return '<span class="' + cls + '">' + escapeHtml(l) + '</span>';
+  });
+  return '<pre class="pr-hunk">' + lines.join('\n') + '</pre>';
+}
+
+function renderPrComment(c) {
+  const avatar = c.avatar ? '<img class="pr-avatar" src="' + escapeHtml(c.avatar) + '" alt="" />' : '';
+  let head = avatar + '<strong>' + escapeHtml(c.author) + '</strong>';
+  if (c.kind === 'review') {
+    const labelMap = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
+    head += ' <span class="pr-review-state ' + escapeHtml(c.state) + '">' + escapeHtml(labelMap[c.state] || c.state.toLowerCase()) + '</span>';
+  } else if (c.kind === 'inline') {
+    head += ' commented on <code>' + escapeHtml(c.path) + (c.line ? ':' + c.line : '') + '</code>';
+  } else {
+    head += ' commented';
+  }
+  head += ' · ' + escapeHtml(prRelTime(c.createdAt));
+  const link = c.htmlUrl ? '<a style="margin-left:auto;cursor:pointer;color:var(--accent-fg)" data-open-url="' + escapeHtml(c.htmlUrl) + '">↗</a>' : '';
+  const body = renderPrBody(c.body);
+  return '<div class="pr-card"><div class="pr-card-head">' + head + link + '</div>' +
+    (c.kind === 'inline' ? renderPrHunk(c.diffHunk) : '') +
+    (body ? '<div class="pr-card-body">' + body + '</div>' : '') + '</div>';
+}
+
+function prFormatDuration(secs) {
+  if (secs == null) return '';
+  const m = Math.floor(secs / 60);
+  const s = secs % 60;
+  return m ? m + 'm ' + s + 's' : s + 's';
+}
+
+function prCheckLabel(c) {
+  const dur = prFormatDuration(c.durationSecs);
+  const inDur = dur ? ' in ' + dur : '';
+  if (c.state === 'pending') return 'In progress';
+  if (c.state === 'success') return 'Successful' + inDur;
+  if (c.state === 'skipped') return c.conclusion === 'neutral' ? 'Neutral' : 'Skipped';
+  if (c.conclusion === 'cancelled') return 'Cancelled' + inDur;
+  if (c.conclusion === 'timed_out') return 'Timed out' + inDur;
+  return 'Failed' + inDur;
+}
+
+function prChecksCounts(checks) {
+  const n = (s) => checks.items.filter((i) => i.state === s).length;
+  const parts = [];
+  if (n('success')) parts.push(n('success') + ' successful');
+  if (n('failure')) parts.push(n('failure') + ' failing');
+  if (n('pending')) parts.push(n('pending') + ' in progress');
+  if (n('skipped')) parts.push(n('skipped') + ' skipped');
+  const last = parts.pop();
+  return (parts.length ? parts.join(', ') + ' and ' : '') + last + ' checks';
+}
+
+function prDonutStyle(checks) {
+  const total = checks.items.length || 1;
+  const colors = [['success', '#3fb950'], ['skipped', '#6e7681'], ['pending', '#d29922'], ['failure', '#f85149']];
+  let acc = 0;
+  const stops = [];
+  colors.forEach(([state, color]) => {
+    const share = (checks.items.filter((i) => i.state === state).length / total) * 100;
+    if (share > 0) { stops.push(color + ' ' + acc + '% ' + (acc + share) + '%'); acc += share; }
+  });
+  return 'background:conic-gradient(' + stops.join(',') + ')';
+}
+
+function renderPrChecks() {
+  const checks = prState.checks;
+  if (!checks) return '<div class="pr-empty">Loading checks…</div>';
+  if (checks.error) return '<div class="pr-empty pr-error">' + escapeHtml(checks.error) + '</div>';
+  if (!checks.items.length) return '<div class="pr-empty">No CI checks reported for this commit.</div>';
+  const titles = {
+    success: 'All checks have passed',
+    failure: 'Some checks were not successful',
+    pending: "Some checks haven't completed yet",
+  };
+  const rank = { failure: 0, pending: 1, success: 2, skipped: 3 };
+  const groups = new Map();
+  checks.items.forEach((c, idx) => {
+    c._idx = idx;
+    const g = c.group || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(c);
+  });
+  const names = [...groups.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+  const rows = names.map((g) => '<div class="pr-group">' + escapeHtml(g) + '</div>' +
+    groups.get(g).sort((a, b) => (rank[a.state] - rank[b.state]) || a.name.localeCompare(b.name)).map((c) => {
+      const open = prState.expandedChecks.has(c._idx);
+      const body = [c.detail, c.summary].filter(Boolean).join('\n\n');
+      return '<div class="pr-check" data-pr-check="' + c._idx + '"><span class="pr-check-icon pr-st-' + c.state + '">' + prCheckIcon(c.state) + '</span>' +
+        '<div><div class="pr-check-name">' + escapeHtml(c.name) + '</div><div class="pr-row-meta" style="margin:0">' + escapeHtml(prCheckLabel(c)) + '</div></div>' +
+        '<span class="pr-check-chevron">' + (open ? '⌃' : '⌄') + '</span></div>' +
+        (open ? '<div class="pr-check-detail">' + (body ? escapeHtml(body) + '\n\n' : '') +
+          (c.url ? '<a data-open-url="' + escapeHtml(c.url) + '">View details on GitHub ↗</a>' : '') + '</div>' : '');
+    }).join('')).join('');
+  return '<div><div class="pr-checks-head"><div class="pr-donut" style="' + prDonutStyle(checks) + '"></div>' +
+    '<div style="flex:1"><div class="pr-checks-title ' + checks.overall + '">' + escapeHtml(titles[checks.overall] || 'Checks') + '</div>' +
+    '<div class="pr-checks-sub">' + escapeHtml(prChecksCounts(checks)) + '</div></div>' +
+    '<button class="ghd-btn" data-pr-act="rerun">↻ Re-run Checks</button></div>' +
+    '<div class="pr-checks-box">' + rows + '</div></div>';
+}
+
+function prChecksSummary() {
+  const c = prState.checks;
+  if (!c || c.error) return { text: c && c.error ? 'Checks unavailable' : 'Checking CI…', state: 'pending' };
+  const n = (s) => c.items.filter((i) => i.state === s).length;
+  if (c.overall === 'none') return { text: 'No checks', state: 'skipped' };
+  if (c.overall === 'failure') return { text: n('failure') + ' failing, ' + n('success') + ' passing', state: 'failure' };
+  if (c.overall === 'pending') return { text: n('pending') + ' pending, ' + n('success') + ' passing', state: 'pending' };
+  return { text: 'All ' + n('success') + ' checks passed', state: 'success' };
+}
+
+function renderPrMergeBox(d) {
+  if (d.merged) {
+    return '<div class="pr-merge-box done"><strong><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg> Merged' + (d.mergedBy ? ' by ' + escapeHtml(d.mergedBy) : '') + '</strong>' +
+      '<span class="pr-row-meta">' + escapeHtml(prRelTime(d.mergedAt)) + ' into ' + escapeHtml(d.baseRef) + '</span></div>';
+  }
+  if (d.state === 'closed') {
+    return '<div class="pr-merge-box blocked"><strong>This pull request is closed.</strong>' +
+      '<div class="pr-merge-row"><button class="ghd-btn" data-pr-act="reopen">Reopen pull request</button></div></div>';
+  }
+  const checks = prChecksSummary();
+  const methods = [['merge', 'Create a merge commit'], ['squash', 'Squash and merge'], ['rebase', 'Rebase and merge']]
+    .filter(([m]) => d.allowedMethods[m]);
+  let status;
+  let ready = true;
+  if (d.draft) { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> This pull request is a draft.'; ready = false; }
+  else if (d.mergeable === false || d.mergeableState === 'dirty') { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg> This branch has conflicts that must be resolved.'; ready = false; }
+  else if (d.mergeableState === 'blocked') { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> Merging is blocked (required reviews or checks are not satisfied).'; ready = false; }
+  else if (d.mergeable === null) { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Mergeability is still being computed. Refresh in a moment.'; }
+  else if (d.mergeableState === 'behind') { status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg> This branch is behind the base branch.'; }
+  else status = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg> This branch has no conflicts with the base branch.';
+  const canMerge = d.canMerge && methods.length > 0;
+  const preferred = prState.mergeMethod && methods.some(([m]) => m === prState.mergeMethod) ? prState.mergeMethod : (methods[0] || ['merge'])[0];
+  return '<div class="pr-merge-box ' + (ready && checks.state !== 'failure' ? 'ready' : 'blocked') + '">' +
+    '<div><span class="pr-st-' + checks.state + '">' + prCheckIcon(checks.state) + '</span> <strong>CI:</strong> ' + escapeHtml(checks.text) + '</div>' +
+    '<div>' + escapeHtml(status) + '</div>' +
+    (canMerge
+      ? '<div class="pr-merge-row"><select id="prMergeMethod" class="git-select">' +
+        methods.map(([m, label]) => '<option value="' + m + '"' + (m === preferred ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>' +
+        '<button class="ghd-btn ghd-btn-success" data-pr-act="merge"' + (ready ? '' : ' title="GitHub may reject this merge"') + '>' + (ready && checks.state !== 'failure' ? 'Merge pull request' : 'Merge anyway') + '</button>' +
+        '<button class="ghd-btn" data-pr-act="close">Close pull request</button></div>' +
+        '<div id="prMergeExtra" style="display:none;gap:8px;flex-direction:column"><input type="text" id="prMergeTitle" placeholder="Commit title (optional)" />' +
+        '<textarea id="prMergeMessage" rows="3" placeholder="Commit message (optional)"></textarea></div>'
+      : '<div class="pr-row-meta">You do not have permission to merge this pull request.</div>') +
+    '<div id="prMergeError" class="pr-error" style="display:none"></div></div>';
+}
+
+function renderPrPatchRows(patch) {
+  let oldLine = 0;
+  let newLine = 0;
+  return '<table class="pr-diff-table"><tbody>' + patch.split('\n').map((line) => {
+    if (line.startsWith('@@')) {
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (m) {
+        oldLine = parseInt(m[1], 10);
+        newLine = parseInt(m[2], 10);
+      }
+      return '<tr class="pr-diff-row hunk"><td class="pr-diff-ln">…</td><td class="pr-diff-ln">…</td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+    }
+    if (line.startsWith('+')) {
+      const n = newLine++;
+      return '<tr class="pr-diff-row add"><td class="pr-diff-ln"></td><td class="pr-diff-ln">' + n + '</td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+    }
+    if (line.startsWith('-')) {
+      const o = oldLine++;
+      return '<tr class="pr-diff-row del"><td class="pr-diff-ln">' + o + '</td><td class="pr-diff-ln"></td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+    }
+    const o = oldLine++;
+    const n = newLine++;
+    return '<tr class="pr-diff-row ctx"><td class="pr-diff-ln">' + o + '</td><td class="pr-diff-ln">' + n + '</td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+  }).join('') + '</tbody></table>';
+}
+
+function buildPrFileTree(files, filter) {
+  const root = { dirs: new Map(), files: [] };
+  const q = (filter || '').trim().toLowerCase();
+  for (const f of files) {
+    if (q && !f.filename.toLowerCase().includes(q)) continue;
+    const parts = f.filename.split('/');
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const dir = parts[i];
+      if (!node.dirs.has(dir)) node.dirs.set(dir, { dirs: new Map(), files: [] });
+      node = node.dirs.get(dir);
+    }
+    node.files.push({ name: parts[parts.length - 1], file: f });
+  }
+  return root;
+}
+
+function renderPrFileTreeNodes(node, depth) {
+  let html = '';
+  for (const [dirName, child] of node.dirs.entries()) {
+    html += '<div class="pr-tree-dir" style="padding-left:' + (8 + depth * 12) + 'px">' +
+      '<span class="pr-tree-chev">▾</span> 📁 ' + escapeHtml(dirName) + '</div>' +
+      renderPrFileTreeNodes(child, depth + 1);
+  }
+  for (const item of node.files) {
+    const f = item.file;
+    const stChar = { added: 'A', modified: 'M', removed: 'D', renamed: 'R' }[f.status] || 'M';
+    const active = prState.selectedFile === f.filename ? ' active' : '';
+    html += '<button class="pr-tree-file' + active + '" data-pr-file="' + escapeHtml(f.filename) + '" style="padding-left:' + (8 + depth * 12) + 'px" title="' + escapeHtml(f.filename) + '">' +
+      '<span class="pr-tree-st ' + escapeHtml(f.status || 'modified') + '">' + stChar + '</span>' +
+      '<span class="pr-tree-name">' + escapeHtml(item.name) + '</span></button>';
+  }
+  return html;
+}
+
+function renderPrFiles() {
+  const files = prState.files;
+  if (!files) return '<div class="pr-empty">Loading changed files…</div>';
+  if (files.error) return '<div class="pr-empty pr-error">' + escapeHtml(files.error) + '</div>';
+  if (!files.length) return '<div class="pr-empty">No changed files.</div>';
+
+  const filter = prState.fileFilter || '';
+  const q = filter.trim().toLowerCase();
+  const visibleFiles = q ? files.filter((f) => f.filename.toLowerCase().includes(q)) : files;
+  const totalAdd = files.reduce((s, f) => s + (f.additions || 0), 0);
+  const totalDel = files.reduce((s, f) => s + (f.deletions || 0), 0);
+
+  const treeHtml = prState.showFileTree
+    ? '<aside class="pr-files-tree">' +
+      '<input type="text" id="prFileFilter" class="pr-file-filter" placeholder="Filter files…" value="' + escapeHtml(filter) + '">' +
+      '<div class="pr-tree-list">' + (renderPrFileTreeNodes(buildPrFileTree(files, filter), 0) || '<div class="pr-empty">No matching files</div>') + '</div>' +
+      '</aside>'
+    : '';
+
+  const cardsHtml = visibleFiles.map((f) => {
+    const collapsed = prState.collapsedFiles && prState.collapsedFiles.has(f.filename);
+    const name = f.previousFilename && f.status === 'renamed'
+      ? escapeHtml(f.previousFilename) + ' → ' + escapeHtml(f.filename)
+      : escapeHtml(f.filename);
+    const status = escapeHtml(f.status || 'modified');
+    const bodyHtml = collapsed ? '' : (
+      f.patch
+        ? '<div class="pr-file-diff-wrap">' + renderPrPatchRows(f.patch) + '</div>'
+        : '<div class="pr-file-no-diff">Binary file or diff too large to display.</div>'
+    );
+    return '<div class="pr-file-card" data-pr-file-card="' + escapeHtml(f.filename) + '">' +
+      '<div class="pr-file-head" data-pr-toggle-file="' + escapeHtml(f.filename) + '">' +
+      '<span class="pr-file-chev">' + (collapsed ? '▸' : '▾') + '</span>' +
+      '<span class="pr-file-status ' + status + '">' + status + '</span>' +
+      '<code class="pr-file-name">' + name + '</code>' +
+      '<span class="pr-file-stats"><span class="add">+' + f.additions + '</span> <span class="del">−' + f.deletions + '</span></span>' +
+      '</div>' + bodyHtml + '</div>';
+  }).join('');
+
+  return '<div class="pr-files-toolbar">' +
+    '<button class="ghd-btn ghd-btn-sm" data-pr-act="toggle-tree">' + (prState.showFileTree ? 'Hide tree' : 'Show tree') + '</button>' +
+    '<span class="pr-files-summary">' + files.length + ' file' + (files.length === 1 ? '' : 's') + ' changed · <span class="add">+' + totalAdd + '</span> <span class="del">−' + totalDel + '</span></span>' +
+    '<div class="pr-files-bulk">' +
+    '<button class="ghd-btn ghd-btn-sm" data-pr-act="expand-all-files">Expand all</button>' +
+    '<button class="ghd-btn ghd-btn-sm" data-pr-act="collapse-all-files">Collapse all</button>' +
+    '</div></div>' +
+    '<div class="pr-files-layout">' + treeHtml + '<div class="pr-files-main">' + (cardsHtml || '<div class="pr-empty">No matching files</div>') + '</div></div>';
+}
+
+function renderPrReviewBox(d) {
+  if (!d || d.state !== 'open') return '';
+  return '<div class="pr-review-box">' +
+    '<div class="pr-review-head"><strong>Review changes</strong></div>' +
+    '<textarea id="prReviewBody" rows="2" placeholder="Leave a review comment (optional for approve, required for request changes)"></textarea>' +
+    '<div id="prReviewError" class="pr-error" style="display:none;font-size:12.5px"></div>' +
+    '<div class="pr-review-actions">' +
+    '<button class="ghd-btn ghd-btn-primary" data-pr-act="approve">Approve</button>' +
+    '<button class="ghd-btn ghd-btn-danger" data-pr-act="request-changes">Request changes</button>' +
+    '</div></div>';
+}
+
+function renderPrDetail() {
+  const d = prState.detail;
+  if (!d) return;
+  const st = prStatus(d);
+  const stLabel = { open: 'Open', closed: 'Closed', merged: 'Merged', draft: 'Draft' }[st];
+  const comments = prState.comments;
+  const commentCount = Array.isArray(comments) ? comments.length : 0;
+  const checks = prChecksSummary();
+  const prevText = document.getElementById('prNewComment') ? document.getElementById('prNewComment').value : '';
+  const prevReviewText = document.getElementById('prReviewBody') ? document.getElementById('prReviewBody').value : '';
+  let tabBody;
+  if (prState.tab === 'checks') {
+    tabBody = renderPrChecks();
+  } else if (prState.tab === 'files') {
+    tabBody = renderPrFiles();
+  } else {
+    const body = renderPrBody(d.body);
+    tabBody = '<div class="pr-card"><div class="pr-card-head"><strong>' + escapeHtml(d.author) + '</strong> opened ' + escapeHtml(prRelTime(d.createdAt)) + '</div>' +
+      '<div class="pr-card-body' + (body ? '' : ' empty') + '">' + (body || 'No description provided.') + '</div></div>' +
+      (!comments ? '<div class="pr-empty">Loading comments…</div>'
+        : comments.error ? '<div class="pr-empty pr-error">' + escapeHtml(comments.error) + '</div>'
+        : comments.map(renderPrComment).join('')) +
+      '<div class="pr-comment-box"><textarea id="prNewComment" rows="3" placeholder="Leave a comment"></textarea>' +
+      '<button class="ghd-btn ghd-btn-primary" data-pr-act="comment">Comment</button></div>';
+  }
+  const labels = (d.labels || []).map((l) => '<span class="pr-label">' + escapeHtml(l.name) + '</span>').join('');
+  prUI.detailView.innerHTML =
+    '<div><div class="pr-title-line">' + escapeHtml(d.title) + ' <span style="color:var(--muted);font-weight:400">#' + d.number + '</span></div>' +
+    '<div class="pr-sub"><span class="pr-badge ' + st + '">' + stLabel + '</span>' +
+    '<span><strong>' + escapeHtml(d.author) + '</strong> wants to merge ' + d.commits + ' commit' + (d.commits === 1 ? '' : 's') +
+    ' from <code>' + escapeHtml(d.headRef) + '</code> into <code>' + escapeHtml(d.baseRef) + '</code></span>' +
+    '<span>+' + d.additions + ' −' + d.deletions + ' · ' + d.changedFiles + ' files</span>' + labels + '</div></div>' +
+    renderPrMergeBox(d) +
+    renderPrReviewBox(d) +
+    '<div class="pr-tabs"><button data-pr-tab="conversation" class="' + (prState.tab === 'conversation' ? 'active' : '') + '">Conversation' + (commentCount ? ' (' + commentCount + ')' : '') + '</button>' +
+    '<button data-pr-tab="files" class="' + (prState.tab === 'files' ? 'active' : '') + '">Files changed (' + (d.changedFiles || 0) + ')</button>' +
+    '<button data-pr-tab="checks" class="' + (prState.tab === 'checks' ? 'active' : '') + '"><span class="pr-st-' + checks.state + '">' + prCheckIcon(checks.state) + '</span> Checks</button></div>' +
+    tabBody;
+  const newComment = document.getElementById('prNewComment');
+  if (newComment && prevText) newComment.value = prevText;
+  const reviewBody = document.getElementById('prReviewBody');
+  if (reviewBody && prevReviewText) reviewBody.value = prevReviewText;
+  prUI.webBtn.dataset.url = d.htmlUrl || '';
+}
+
+function prRunAction(btn) {
+  return withLoading(btn, () => prRunActionInner(btn));
+}
+
+async function prRunActionInner(btn) {
+  const d = prState.detail;
+  const act = btn.getAttribute('data-pr-act');
+  const errEl = document.getElementById('prMergeError');
+  const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else showToast(msg); };
+  btn.disabled = true;
+  try {
+    if (act === 'merge') {
+      const methodEl = document.getElementById('prMergeMethod');
+      const method = methodEl.value;
+      prState.mergeMethod = method;
+      const extra = document.getElementById('prMergeExtra');
+      if (extra.style.display === 'none' && method !== 'rebase') {
+        // First click reveals optional commit message fields, second confirms.
+        extra.style.display = 'flex';
+        btn.textContent = 'Confirm ' + (method === 'squash' ? 'squash and merge' : 'merge');
+        btn.disabled = false;
+        return;
+      }
+      btn.textContent = 'Merging…';
+      const res = await invoke('pr_merge', prArgs({
+        number: d.number, method,
+        title: (document.getElementById('prMergeTitle') || {}).value || null,
+        message: (document.getElementById('prMergeMessage') || {}).value || null,
+        sha: d.headSha,
+      }));
+      showToast(res.merged ? 'Merged pull request #' + d.number : (res.message || 'Merge did not complete'));
+      await refreshAllGit().catch(() => {});
+      await reloadPrDetail();
+    } else if (act === 'close' || act === 'reopen') {
+      await invoke('pr_set_state', prArgs({ number: d.number, state: act === 'close' ? 'closed' : 'open' }));
+      showToast((act === 'close' ? 'Closed' : 'Reopened') + ' pull request #' + d.number);
+      await reloadPrDetail();
+    } else if (act === 'rerun') {
+      const rerunNumber = d.number;
+      const rerunSeq = prDetailSeq;
+      const n = await invoke('pr_rerun_checks', prArgs({ sha: d.headSha }));
+      showToast('Re-running ' + n + ' workflow' + (n === 1 ? '' : 's'));
+      await new Promise((r) => setTimeout(r, 2000));
+      if (prUI.modal.classList.contains('open') && prState.number === rerunNumber && prDetailSeq === rerunSeq) {
+        await reloadPrDetail();
+      }
+      pollBranchCi();
+    } else if (act === 'comment') {
+      const box = document.getElementById('prNewComment');
+      const body = box.value.trim();
+      if (!body) { btn.disabled = false; return; }
+      await invoke('pr_add_comment', prArgs({ number: d.number, body }));
+      box.value = '';
+      prState.comments = await invoke('pr_comments', prArgs({ number: d.number }));
+      renderPrDetail();
+    } else if (act === 'approve' || act === 'request-changes') {
+      const box = document.getElementById('prReviewBody');
+      const body = box ? box.value.trim() : '';
+      const revErr = document.getElementById('prReviewError');
+      if (revErr) revErr.style.display = 'none';
+      if (act === 'request-changes' && !body) {
+        const msg = 'A review comment is required when requesting changes.';
+        if (revErr) { revErr.textContent = msg; revErr.style.display = 'block'; } else showToast(msg);
+        btn.disabled = false;
+        return;
+      }
+      const event = act === 'approve' ? 'APPROVE' : 'REQUEST_CHANGES';
+      await invoke('pr_submit_review', prArgs({ number: d.number, event, body: body || null }));
+      if (box) box.value = '';
+      showToast((act === 'approve' ? 'Approved' : 'Requested changes on') + ' pull request #' + d.number);
+      await reloadPrDetail();
+    }
+  } catch (err) {
+    btn.disabled = false;
+    if (act === 'merge') btn.textContent = 'Merge pull request';
+    if (act === 'rerun') { showToast(parseRustError(err).message); return; }
+    showErr(parseRustError(err).message);
+  }
+}
+
+prUI.detailView.addEventListener('click', (e) => {
+  const link = e.target.closest('[data-open-url]');
+  if (link) { openUrlInBrowser(link.getAttribute('data-open-url')); return; }
+  const chk = e.target.closest('[data-pr-check]');
+  if (chk) {
+    const i = Number(chk.getAttribute('data-pr-check'));
+    if (prState.expandedChecks.has(i)) prState.expandedChecks.delete(i); else prState.expandedChecks.add(i);
+    renderPrDetail();
+    return;
+  }
+  const toggleFile = e.target.closest('[data-pr-toggle-file]');
+  if (toggleFile) {
+    const f = toggleFile.getAttribute('data-pr-toggle-file');
+    if (prState.collapsedFiles.has(f)) prState.collapsedFiles.delete(f); else prState.collapsedFiles.add(f);
+    renderPrDetail();
+    return;
+  }
+  const treeFile = e.target.closest('[data-pr-file]');
+  if (treeFile) {
+    const f = treeFile.getAttribute('data-pr-file');
+    prState.selectedFile = f;
+    prState.collapsedFiles.delete(f);
+    renderPrDetail();
+    const card = prUI.detailView.querySelector('[data-pr-file-card="' + CSS.escape(f) + '"]');
+    if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    return;
+  }
+  const tab = e.target.closest('[data-pr-tab]');
+  if (tab) { prState.tab = tab.getAttribute('data-pr-tab'); renderPrDetail(); return; }
+  const act = e.target.closest('[data-pr-act]');
+  if (act) {
+    const actName = act.getAttribute('data-pr-act');
+    if (actName === 'toggle-tree') { prState.showFileTree = !prState.showFileTree; renderPrDetail(); return; }
+    if (actName === 'expand-all-files') { prState.collapsedFiles.clear(); renderPrDetail(); return; }
+    if (actName === 'collapse-all-files') {
+      (prState.files || []).forEach((f) => prState.collapsedFiles.add(f.filename));
+      renderPrDetail();
+      return;
+    }
+    prRunAction(act);
+  }
+});
+prUI.detailView.addEventListener('input', (e) => {
+  if (e.target && e.target.id === 'prFileFilter') {
+    const pos = e.target.selectionStart;
+    prState.fileFilter = e.target.value;
+    renderPrDetail();
+    const inp = document.getElementById('prFileFilter');
+    if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+  }
+});
+prUI.stateSeg.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pr-state]');
+  if (!b) return;
+  prState.listState = b.getAttribute('data-pr-state');
+  prUI.stateSeg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+  loadPrList();
+});
+prUI.filter.oninput = debounce(renderPrList, 100);
+prUI.backBtn.onclick = showPrList;
+prUI.closeBtn.onclick = closePrModal;
+if (prUI.popoutBtn) {
+  prUI.popoutBtn.onclick = async () => {
+    const repoPath = prArgs().repoPath;
+    if (!repoPath) return;
+    try {
+      await invoke('open_pr_window', { repoPath, prNumber: prState.number || null });
+      closePrModal();
+    } catch (err) {
+      showToast('Failed to open Pull Requests window: ' + parseRustError(err).message);
+    }
+  };
+}
+prUI.modal.onclick = (e) => {
+  if (e.target === prUI.modal && !document.body.classList.contains('pr-standalone-window')) closePrModal();
+};
+prUI.refreshBtn.onclick = () => withLoading(prUI.refreshBtn, () => (prState.number != null ? reloadPrDetail() : loadPrList()));
+prUI.webBtn.onclick = () => {
+  const url = prState.number != null ? prUI.webBtn.dataset.url : prState.webUrl && prState.webUrl + '/pulls';
+  if (url) openUrlInBrowser(url);
+};
+document.getElementById('gitPrOpenBtn').onclick = openPrModal;
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && prChecksPendingVisible) {
+    prChecksPendingVisible = false;
+    if (prUI.modal.classList.contains('open') && prState.detail && prState.checks?.overall === 'pending' && prState.detail.state === 'open') {
+      refreshPrChecks(prDetailSeq);
+    }
+  }
+});
+
+export { closePrModal, openPrDetail, openPrModal, openPrStandalone, prUI };

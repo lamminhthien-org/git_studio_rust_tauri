@@ -1,0 +1,24 @@
+{
+  "name": "git-studio-mac",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dedicated macOS Git Studio desktop app built with Rust and Tauri v2",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build && xattr -cr \"src-tauri/target/release/bundle/macos/Git Studio.app\"",
+    "build:macos": "npm run build:macos:x86 && npm run build:macos:arm64",
+    "build:macos:x86": "tauri build --target x86_64-apple-darwin && xattr -cr \"src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Git Studio.app\"",
+    "build:macos:arm64": "tauri build --target aarch64-apple-darwin && xattr -cr \"src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Git Studio.app\"",
+    "build:macos:universal": "tauri build --target universal-apple-darwin && xattr -cr \"src-tauri/target/universal-apple-darwin/release/bundle/macos/Git Studio.app\"",
+    "build:linux": "npm run build:linux:x86 && npm run build:linux:arm64",
+    "build:linux:x86": "tauri build --target x86_64-unknown-linux-gnu",
+    "build:linux:arm64": "tauri build --target aarch64-unknown-linux-gnu",
+    "build:windows": "npm run build:windows:x86 && npm run build:windows:arm64",
+    "build:windows:x86": "tauri build --target x86_64-pc-windows-msvc",
+    "build:windows:arm64": "tauri build --target aarch64-pc-windows-msvc"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0"
+  }
+}
