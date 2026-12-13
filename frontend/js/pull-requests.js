@@ -15,9 +15,11 @@ const prUI = {
   closeBtn: document.getElementById('prCloseBtn'),
   listView: document.getElementById('prListView'),
   detailView: document.getElementById('prDetailView'),
+  createView: document.getElementById('prCreateView'),
   list: document.getElementById('prList'),
   filter: document.getElementById('prFilterInput'),
   stateSeg: document.getElementById('prStateSeg'),
+  newBtn: document.getElementById('prNewBtn'),
 };
 const prState = { listState: 'open', pulls: [], webUrl: '', number: null, tab: 'conversation', detail: null, comments: null, checks: null, checksTimer: null, expandedChecks: new Set() };
 let prListSeq = 0;
@@ -85,6 +87,7 @@ function closePrModal() {
   prState.checks = null;
   prState.expandedChecks.clear();
   if (prUI.detailView) prUI.detailView.innerHTML = '';
+  if (prUI.createView) { prUI.createView.innerHTML = ''; prUI.createView.style.display = 'none'; }
   prUI.modal.classList.remove('open');
 }
 
@@ -105,6 +108,78 @@ function openPrStandalone(prNumber) {
   }
 }
 
+function openCreatePrModal() {
+  if (!getActiveRepo()) return;
+  prUI.modal.classList.add('open');
+  openCreatePrView();
+}
+
+function openCreatePrView() {
+  prDetailSeq += 1;
+  prStopPolling();
+  prState.number = null;
+  prUI.title.textContent = '🔃 Create Pull Request';
+  prUI.backBtn.style.display = '';
+  prUI.listView.style.display = 'none';
+  prUI.detailView.style.display = 'none';
+  prUI.createView.style.display = '';
+  const branches = Array.isArray(gitState.branches) ? gitState.branches : [];
+  const headDefault = gitState.currentBranch || '';
+  const baseDefault = branches.includes('main') ? 'main' : (branches.includes('master') ? 'master' : 'main');
+  const optionsHtml = branches.map((b) => '<option value="' + escapeHtml(b) + '">').join('');
+  prUI.createView.innerHTML =
+    '<form id="prCreateForm" class="pr-create-form">' +
+      '<datalist id="prBranchOptions">' + optionsHtml + '</datalist>' +
+      '<div class="pr-create-row">' +
+        '<label class="pr-create-field"><span>Source (head)</span>' +
+          '<input id="prCreateHead" type="text" list="prBranchOptions" value="' + escapeHtml(headDefault) + '" placeholder="feature-branch" required />' +
+        '</label>' +
+        '<span class="pr-create-arrow">→</span>' +
+        '<label class="pr-create-field"><span>Target (base)</span>' +
+          '<input id="prCreateBase" type="text" list="prBranchOptions" value="' + escapeHtml(baseDefault) + '" placeholder="main" required />' +
+        '</label>' +
+      '</div>' +
+      '<label class="pr-create-field"><span>Title</span>' +
+        '<input id="prCreateTitle" type="text" placeholder="Pull request title" required />' +
+      '</label>' +
+      '<label class="pr-create-field"><span>Description</span>' +
+        '<textarea id="prCreateBody" rows="6" placeholder="Describe your changes (optional)"></textarea>' +
+      '</label>' +
+      '<label class="pr-create-draft">' +
+        '<input id="prCreateDraft" type="checkbox" /> <span>Create as draft pull request</span>' +
+      '</label>' +
+      '<div id="prCreateError" class="pr-error" style="display:none"></div>' +
+      '<div class="pr-create-actions">' +
+        '<button type="button" id="prCreateCancelBtn" class="ghd-btn ghd-btn-sm">Cancel</button>' +
+        '<button type="submit" id="prCreateSubmitBtn" class="ghd-btn ghd-btn-sm ghd-btn-primary">Create Pull Request</button>' +
+      '</div>' +
+    '</form>';
+  document.getElementById('prCreateCancelBtn').onclick = showPrList;
+  document.getElementById('prCreateTitle').focus();
+  document.getElementById('prCreateForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('prCreateError');
+    const submitBtn = document.getElementById('prCreateSubmitBtn');
+    const head = document.getElementById('prCreateHead').value.trim();
+    const base = document.getElementById('prCreateBase').value.trim();
+    const title = document.getElementById('prCreateTitle').value.trim();
+    const body = document.getElementById('prCreateBody').value;
+    const draft = document.getElementById('prCreateDraft').checked;
+    errEl.style.display = 'none';
+    await withLoading(submitBtn, async () => {
+      try {
+        const created = await invoke('pr_create', prArgs({ title, body, head, base, draft }));
+        showToast('Pull request #' + created.number + ' created');
+        pollBranchCi(true);
+        await openPrDetail(created.number);
+      } catch (err) {
+        errEl.textContent = parseRustError(err).message;
+        errEl.style.display = '';
+      }
+    });
+  };
+}
+
 function showPrList() {
   prDetailSeq += 1;
   prStopPolling();
@@ -113,6 +188,7 @@ function showPrList() {
   prUI.backBtn.style.display = 'none';
   prUI.listView.style.display = '';
   prUI.detailView.style.display = 'none';
+  if (prUI.createView) prUI.createView.style.display = 'none';
   loadPrList();
 }
 
@@ -168,6 +244,7 @@ async function openPrDetail(number, tab) {
   prUI.backBtn.style.display = '';
   prUI.listView.style.display = 'none';
   prUI.detailView.style.display = '';
+  if (prUI.createView) prUI.createView.style.display = 'none';
   prUI.title.textContent = '🔃 Pull Request #' + number;
   prUI.detailView.innerHTML = '<div class="pr-empty">Loading…</div>';
   await reloadPrDetail();
@@ -806,6 +883,7 @@ prUI.stateSeg.addEventListener('click', (e) => {
 });
 prUI.filter.oninput = debounce(renderPrList, 100);
 prUI.backBtn.onclick = showPrList;
+if (prUI.newBtn) prUI.newBtn.onclick = openCreatePrView;
 prUI.closeBtn.onclick = closePrModal;
 if (prUI.popoutBtn) {
   prUI.popoutBtn.onclick = async () => {
@@ -837,4 +915,4 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-export { closePrModal, openPrDetail, openPrModal, openPrStandalone, prUI };
+export { closePrModal, openCreatePrModal, openPrDetail, openPrModal, openPrStandalone, prUI };

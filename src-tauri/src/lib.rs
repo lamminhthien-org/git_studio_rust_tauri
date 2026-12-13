@@ -368,6 +368,19 @@ async fn pr_submit_review(
     pulls::submit_review(repo_path, account_id, number, event, body).await
 }
 
+#[tauri::command]
+async fn pr_create(
+    repo_path: String,
+    account_id: Option<String>,
+    title: String,
+    body: Option<String>,
+    head: String,
+    base: String,
+    draft: bool,
+) -> Result<serde_json::Value, String> {
+    pulls::create(repo_path, account_id, title, body, head, base, draft).await
+}
+
 // ---- Git Studio Operations ----
 
 #[tauri::command]
@@ -1033,6 +1046,7 @@ pub fn run() {
             pr_add_comment,
             pr_files,
             pr_submit_review,
+            pr_create,
             open_pr_window,
             open_repo_window,
             git_status_and_creds,

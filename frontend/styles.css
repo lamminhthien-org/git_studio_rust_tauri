@@ -3235,3 +3235,55 @@ body.pr-standalone-window #prModal .pr-dialog {
   font-size: 12px;
   color: var(--text-muted, #8b949e);
 }
+
+/* Create Pull Request Form */
+.pr-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pr-create-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.pr-create-row .pr-create-field {
+  flex: 1;
+}
+.pr-create-arrow {
+  padding-bottom: 8px;
+  color: var(--text-muted, #8b949e);
+  font-weight: 600;
+}
+.pr-create-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.pr-create-field input,
+.pr-create-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #30363d);
+  background: var(--bg-input, #0d1117);
+  color: var(--text-primary, #e6edf3);
+  font-family: inherit;
+  font-size: 13px;
+}
+.pr-create-draft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pr-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}

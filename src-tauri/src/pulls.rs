@@ -570,6 +570,44 @@ pub async fn submit_review(
     }))
 }
 
+pub async fn create(
+    repo_path: String,
+    account_id: Option<String>,
+    title: String,
+    body: Option<String>,
+    head: String,
+    base: String,
+    draft: bool,
+) -> Result<Value, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("Pull request title is required.".into());
+    }
+    let head = head.trim();
+    if head.is_empty() {
+        return Err("Source (head) branch is required.".into());
+    }
+    let base = base.trim();
+    if base.is_empty() {
+        return Err("Target (base) branch is required.".into());
+    }
+    if head == base {
+        return Err("Source and target branches must be different.".into());
+    }
+    let t = resolve_target_async(repo_path, account_id).await?;
+    let mut payload = json!({
+        "title": title,
+        "head": head,
+        "base": base,
+        "draft": draft,
+    });
+    if let Some(b) = body.as_deref().map(str::trim).filter(|x| !x.is_empty()) {
+        payload["body"] = json!(b);
+    }
+    let res = gh_send(t.post("/pulls").json(&payload)).await?;
+    Ok(summarize_pr(&res))
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_remote;
