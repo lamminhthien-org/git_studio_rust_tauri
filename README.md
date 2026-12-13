@@ -1,6 +1,77 @@
-# Git Studio for macOS (Rust + Tauri v2)
+<div align="center">
 
-Dedicated macOS desktop Git client cloned from Git Studio, with standalone repository management, authenticated cloning, and multi-account GitHub login.
+# Git Studio
+
+**A fast, native macOS Git client built with Rust & Tauri v2**
+
+[![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8D8?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
+
+*Standalone repository management, multi-account GitHub authentication, cherry-picking, rebasing, and inline conflict resolution.*
+
+<br />
+
+![Git Studio Changes View](docs/screenshots/changes.png)
+
+</div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/history.png" alt="History, Cherry-pick & Squash" />
+      <br />
+      <sub><b>Commit History, Cherry-pick & Squash</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/stashes.png" alt="Stashes Manager" />
+      <br />
+      <sub><b>Stashes Manager</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/accounts.png" alt="Multi-Account GitHub Manager" />
+      <br />
+      <sub><b>Multi-Account GitHub Manager</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/pull-requests.jpg" alt="Pull Requests List" />
+      <br />
+      <sub><b>Pull Requests List</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/pr-conversation.png" alt="Pull Request Conversation" />
+      <br />
+      <sub><b>Pull Request Review — Conversation</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/pr-files.png" alt="Pull Request Files Changed" />
+      <br />
+      <sub><b>Pull Request Review — Files Changed</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/pr-checks.png" alt="Pull Request CI Checks" />
+      <br />
+      <sub><b>Pull Request Review — CI Checks</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/welcome.png" alt="Welcome & Repository Manager" />
+      <br />
+      <sub><b>Welcome & Standalone Repository Manager</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Features
 
@@ -11,32 +82,34 @@ Dedicated macOS desktop Git client cloned from Git Studio, with standalone repos
   - Bind a specific GitHub account per repository — `clone`, `fetch`, `pull`, and `push` inject an ephemeral `GIT_ASKPASS` helper for that account without modifying global Git config.
   - One-click **Sync Git Identity** to set local `user.name` and `user.email` to match the bound account.
 - **Authenticated Clone**: Browse & search repositories from any signed-in GitHub account (including private repos) or paste a Git URL, pick a local folder, and clone directly.
-- **Publish Repository**: Repositories without an `origin` show **Publish Repository**. Choose a signed-in account, name, description, and visibility (private by default). Publishing creates the GitHub repository, adds `origin`, and pushes the current branch; uncommitted changes stay local. An empty repository can be published before its first commit. If pushing fails, use **Push** to retry.
-- **Create New Repository**: Choose a parent folder and account to create a new repository on `main` with an empty initial commit and the account's Git identity. Publish immediately with **Create & Publish Repository**, or uncheck publishing to keep it local. Your GitHub token must have permission to create repositories.
-- **Full Git Studio Feature Parity**:
-  - Changes tab: Stage/unstage files or all, discard changes, unified diff viewer, commit with optional description & Skip Husky (`--no-verify`, `HUSKY=0`), Push / Publish Branch, Fetch, Pull.
-  - Branches: Switch branches, create branch from any base, Rebase (start / continue / skip / abort).
-  - History tab: Branch commit log, commit diff viewer, Squash last N commits, multi-commit selection (Shift+Click / Cmd+Click) with GitHub Desktop-style Cherry-pick target branch picker.
-  - Stashes tab: Push (with `-u` untracked option), preview diff, apply, pop, drop.
-  - Conflict Resolution Popup: Inline hunk resolver (Accept Current / Incoming / Both), raw editor, Use Ours/Theirs, Mark Resolved, and open in VS Code.
-  - Native macOS integrations: Open in VS Code, Ghostty, Terminal, or Finder.
+- **Publish & Create Repositories**:
+  - Repositories without an `origin` show **Publish Repository** to create a GitHub repository, add `origin`, and push the current branch.
+  - **Create New Repository** initializes `main` with an empty initial commit and the selected account's Git identity.
+- **Full Git Workflow**:
+  - **Changes**: Stage/unstage files or all, discard changes, unified diff viewer, commit with optional description & Skip Husky (`--no-verify`, `HUSKY=0`), Push / Publish Branch, Fetch, Pull.
+  - **Branches**: Switch branches, create branch from any base, Rebase (`start` / `continue` / `skip` / `abort`).
+  - **History**: Branch commit log, commit diff viewer, Squash last N commits, multi-commit selection (`Shift+Click` / `Cmd+Click`) with Cherry-pick target branch picker.
+  - **Stashes**: Push (with `-u` untracked option), preview diff, apply, pop, drop.
+  - **Conflict Resolution**: Inline hunk resolver (`Accept Current` / `Incoming` / `Both`), raw editor, Use Ours/Theirs, Mark Resolved, and open in VS Code.
+  - **Native macOS Integrations**: Open in VS Code, VSRustium, Ghostty, Terminal, or Finder.
+
+---
 
 ## Run & Build
 
 ```bash
-# Run directly with Cargo (no Node build needed!)
-cd dedicated-mac-app/git-studio-mac/src-tauri
+# Run directly with Cargo (no Node build needed)
+cd src-tauri
 cargo run
 
 # Or package bundles with Tauri CLI
-cd dedicated-mac-app/git-studio-mac
 npm install
 npm run build
 ```
 
 ### Platform & Architecture Build Commands
 
-Make sure the required Rust target is installed first via `rustup target add <target>` (Tauri bundles are best built on their native host OS or a CI matrix):
+Make sure the required Rust target is installed first via `rustup target add <target>`:
 
 ```bash
 # macOS
