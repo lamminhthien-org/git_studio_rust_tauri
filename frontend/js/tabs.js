@@ -7,6 +7,21 @@ export const tabsState = {
   activeTabId: null,
 };
 
+let draggedTabId = null;
+
+function reorderTab(fromId, toId, insertAfter = false) {
+  const fromIdx = tabsState.tabs.findIndex((t) => t.id === fromId);
+  const toIdx = tabsState.tabs.findIndex((t) => t.id === toId);
+  if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+  const [moved] = tabsState.tabs.splice(fromIdx, 1);
+  let targetIdx = tabsState.tabs.findIndex((t) => t.id === toId);
+  if (insertAfter) targetIdx += 1;
+  tabsState.tabs.splice(targetIdx, 0, moved);
+  saveStoredTabs();
+  renderTabBar();
+}
+
 let callbacks = {
   onActivateRepo: null,
   onActivatePr: null,
@@ -73,6 +88,8 @@ export function renderTabBar() {
   for (const tab of tabsState.tabs) {
     const el = document.createElement('div');
     el.className = 'workspace-tab' + (tab.id === tabsState.activeTabId ? ' active' : '');
+    el.draggable = true;
+    el.dataset.tabId = tab.id;
     el.setAttribute('role', 'tab');
     el.setAttribute('aria-selected', String(tab.id === tabsState.activeTabId));
     el.title = tab.subtitle ? `${tab.title} — ${tab.subtitle}` : tab.title;
@@ -118,6 +135,40 @@ export function renderTabBar() {
     });
 
     el.addEventListener('click', () => activateTab(tab.id));
+    el.addEventListener('dragstart', (e) => {
+      draggedTabId = tab.id;
+      el.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', tab.id);
+      }
+    });
+    el.addEventListener('dragend', () => {
+      draggedTabId = null;
+      bar.querySelectorAll('.workspace-tab').forEach((node) => {
+        node.classList.remove('dragging', 'drag-over-left', 'drag-over-right');
+      });
+    });
+    el.addEventListener('dragover', (e) => {
+      if (!draggedTabId || draggedTabId === tab.id) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      const rect = el.getBoundingClientRect();
+      const insertAfter = e.clientX >= rect.left + rect.width / 2;
+      el.classList.toggle('drag-over-left', !insertAfter);
+      el.classList.toggle('drag-over-right', insertAfter);
+    });
+    el.addEventListener('dragleave', () => {
+      el.classList.remove('drag-over-left', 'drag-over-right');
+    });
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (!draggedTabId || draggedTabId === tab.id) return;
+      const rect = el.getBoundingClientRect();
+      const insertAfter = e.clientX >= rect.left + rect.width / 2;
+      el.classList.remove('drag-over-left', 'drag-over-right');
+      reorderTab(draggedTabId, tab.id, insertAfter);
+    });
     el.appendChild(icon);
     el.appendChild(label);
     el.appendChild(popoutBtn);

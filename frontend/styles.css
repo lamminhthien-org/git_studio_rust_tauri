@@ -4041,6 +4041,18 @@ body.explore-standalone-window #ghExploreModal .ghd-dialog-explore {
   font-weight: 500;
 }
 
+.workspace-tab.dragging {
+  opacity: 0.45;
+}
+
+.workspace-tab.drag-over-left {
+  box-shadow: inset 2px 0 0 var(--accent, #3b82f6);
+}
+
+.workspace-tab.drag-over-right {
+  box-shadow: inset -2px 0 0 var(--accent, #3b82f6);
+}
+
 .workspace-tab-icon {
   display: inline-flex;
   align-items: center;
