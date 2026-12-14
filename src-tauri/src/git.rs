@@ -1144,7 +1144,7 @@ pub fn get_branch_diff(repo_root: &Path, base: &str, head: &str) -> Result<Strin
             return Err("Invalid branch name.".to_string());
         }
         let args = ["rev-parse", "--verify", ref_name];
-        run_git(repo_root, &args, &GitRunOptions::default())?;
+        run_git(&args, repo_root, &GitRunOptions::default())?;
     }
     if base == head {
         return Ok(String::new());
