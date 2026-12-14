@@ -1,6 +1,6 @@
 [package]
 name = "git-studio-mac"
-version = "1.0.7"
+version = "1.0.8"
 description = "Dedicated macOS Git Studio desktop app with multi-account GitHub support"
 authors = ["Git Studio"]
 edition = "2021"
