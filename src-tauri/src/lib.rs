@@ -966,6 +966,7 @@ fn percent_encode_component(input: &str) -> String {
 async fn open_pr_window(
     app: tauri::AppHandle,
     repo_path: String,
+    repo_name: Option<String>,
     pr_number: Option<u64>,
 ) -> Result<(), String> {
     let ts = std::time::SystemTime::now()
@@ -975,13 +976,17 @@ async fn open_pr_window(
     let label = format!("pr-{}", ts);
     let encoded_repo = percent_encode_component(&repo_path);
     let mut query = format!("index.html?window=pr&repoPath={}", encoded_repo);
-    let title = match pr_number {
+    let subject = match pr_number {
         Some(num) => {
             query.push_str(&format!("&prNumber={}", num));
             format!("Pull Request #{}", num)
         }
         None => "Pull Requests".to_string(),
     };
+    let title = repo_name
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| format!("{} — {}", s, subject))
+        .unwrap_or(subject);
 
     tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(query.into()))
         .title(title)

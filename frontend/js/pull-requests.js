@@ -890,7 +890,8 @@ if (prUI.popoutBtn) {
     const repoPath = prArgs().repoPath;
     if (!repoPath) return;
     try {
-      await invoke('open_pr_window', { repoPath, prNumber: prState.number || null });
+      const active = getActiveRepo();
+      await invoke('open_pr_window', { repoPath, repoName: active?.name || null, prNumber: prState.number || null });
       closePrModal();
     } catch (err) {
       showToast('Failed to open Pull Requests window: ' + parseRustError(err).message);
