@@ -23,7 +23,7 @@ import { closeConflictModal, countConflictMarkerLines, refreshConflictModal, ren
 import { refreshAllGit, refreshGitStatus, runCherryPickAction, runRebaseAction, runStashAction, switchGitTab } from './stashes-sync.js';
 import { refreshGitWorktrees } from './worktrees.js';
 import { closePrModal, prUI } from './pull-requests.js';
-import { loadSettings, saveSettings } from './settings-modal.js';
+import { EDITOR_APP_MAP, loadSettings, saveSettings } from './settings-modal.js';
 
 // ---- Wire Events ----
 el.addLocalRepoBtn.onclick = handleAddLocalRepo;
@@ -311,17 +311,6 @@ el.cloneConfirmBtn.onclick = () => withLoading(el.cloneConfirmBtn, async () => {
 
 // Git Studio events
 el.refreshBtn.onclick = () => withLoading(el.refreshBtn, () => refreshAllGit()).catch((e) => showToast(parseRustError(e).message));
-const EDITOR_APP_MAP = {
-  'Visual Studio Code': { app: 'vscode', label: 'VS Code' },
-  VSRustium: { app: 'vsrustium', label: 'VSRustium' },
-  Cursor: { app: 'cursor', label: 'Cursor' },
-  Antigravity: { app: 'antigravity', label: 'Antigravity' },
-  Zed: { app: 'zed', label: 'Zed' },
-  Windsurf: { app: 'windsurf', label: 'Windsurf' },
-  'Sublime Text': { app: 'sublime', label: 'Sublime Text' },
-  Xcode: { app: 'xcode', label: 'Xcode' },
-  Orca: { app: 'orca', label: 'Orca' },
-};
 
 const TERMINAL_APP_MAP = {
   Ghostty: { app: 'ghostty', label: 'Ghostty' },

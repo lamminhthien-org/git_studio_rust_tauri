@@ -125,18 +125,28 @@ function openCreatePrView() {
   prUI.createView.style.display = '';
   const branches = Array.isArray(gitState.branches) ? gitState.branches : [];
   const headDefault = gitState.currentBranch || '';
-  const baseDefault = branches.includes('main') ? 'main' : (branches.includes('master') ? 'master' : 'main');
-  const optionsHtml = branches.map((b) => '<option value="' + escapeHtml(b) + '">').join('');
+  const baseDefault = branches.includes('main') ? 'main' : (branches.includes('master') ? 'master' : (branches[0] || 'main'));
+  const buildBranchOptions = (selected) => {
+    const list = [...branches];
+    if (selected && !list.includes(selected)) {
+      list.unshift(selected);
+    }
+    if (list.length === 0) {
+      return '<option value="" disabled selected>Select branch...</option>';
+    }
+    return list
+      .map((b) => '<option value="' + escapeHtml(b) + '"' + (b === selected ? ' selected' : '') + '>' + escapeHtml(b) + '</option>')
+      .join('');
+  };
   prUI.createView.innerHTML =
     '<form id="prCreateForm" class="pr-create-form">' +
-      '<datalist id="prBranchOptions">' + optionsHtml + '</datalist>' +
       '<div class="pr-create-row">' +
         '<label class="pr-create-field"><span>Source (head)</span>' +
-          '<input id="prCreateHead" type="text" list="prBranchOptions" value="' + escapeHtml(headDefault) + '" placeholder="feature-branch" required />' +
+          '<select id="prCreateHead" required>' + buildBranchOptions(headDefault) + '</select>' +
         '</label>' +
         '<span class="pr-create-arrow">→</span>' +
         '<label class="pr-create-field"><span>Target (base)</span>' +
-          '<input id="prCreateBase" type="text" list="prBranchOptions" value="' + escapeHtml(baseDefault) + '" placeholder="main" required />' +
+          '<select id="prCreateBase" required>' + buildBranchOptions(baseDefault) + '</select>' +
         '</label>' +
       '</div>' +
       '<label class="pr-create-field"><span>Title</span>' +

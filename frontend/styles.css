@@ -3402,6 +3402,7 @@ body.pr-standalone-window #prModal .pr-dialog {
   font-weight: 500;
 }
 .pr-create-field input,
+.pr-create-field select,
 .pr-create-field textarea {
   width: 100%;
   box-sizing: border-box;

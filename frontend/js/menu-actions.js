@@ -1,6 +1,6 @@
 import { openPrModal } from './pull-requests.js';
 import { openRepoSettingsModal } from './repository.js';
-import { openSettingsModal } from './settings-modal.js';
+import { getConfiguredExternalEditor, openSettingsModal } from './settings-modal.js';
 import { getActiveRepo, gitState } from './state.js';
 import { resetZoom, zoomIn, zoomOut } from './theme.js';
 import { invoke, openUrlInBrowser, parseRustError, showToast } from './utils.js';
@@ -141,8 +141,12 @@ export function handleMenuAction(action) {
       break;
     case 'open-in-external-editor': {
       const repo = getActiveRepo();
-      if (repo) invoke('open_in_external_editor', { path: repo.path }).catch((e) => showToast(parseRustError(e).message));
-      else showToast('Select a repository first', true);
+      if (repo) {
+        const editorInfo = getConfiguredExternalEditor();
+        invoke('open_external', { app: editorInfo.app, repoPath: repo.path }).catch((e) => showToast(parseRustError(e).message));
+      } else {
+        showToast('Select a repository first', true);
+      }
       break;
     }
     case 'open-with': {

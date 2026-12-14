@@ -5,6 +5,23 @@ import { withLoading } from './repository.js';
 
 const SETTINGS_STORAGE_KEY = 'git-studio-settings';
 
+export const EDITOR_APP_MAP = {
+  'Visual Studio Code': { app: 'vscode', label: 'VS Code' },
+  VSRustium: { app: 'vsrustium', label: 'VSRustium' },
+  Cursor: { app: 'cursor', label: 'Cursor' },
+  Antigravity: { app: 'antigravity', label: 'Antigravity' },
+  Zed: { app: 'zed', label: 'Zed' },
+  Windsurf: { app: 'windsurf', label: 'Windsurf' },
+  'Sublime Text': { app: 'sublime', label: 'Sublime Text' },
+  Xcode: { app: 'xcode', label: 'Xcode' },
+  Orca: { app: 'orca', label: 'Orca' },
+};
+
+export function getConfiguredExternalEditor() {
+  const settings = loadSettings();
+  return EDITOR_APP_MAP[settings.externalEditor] || EDITOR_APP_MAP['Visual Studio Code'];
+}
+
 const DEFAULT_SETTINGS = {
   // Integrations
   externalEditor: 'Visual Studio Code',

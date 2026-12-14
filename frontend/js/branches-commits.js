@@ -3,6 +3,7 @@ import { gitState } from './state.js';
 import { el } from './dom.js';
 import { handleCheckoutCommit, handleCommitRowClick, handleRevertSelectedCommits, handleUndoCommit, openAmendCommitModal, openCreateBranchFromCommitModal, openCreateTagModal, openResetToCommitModal, openSquashSelectedModal, selectCommit } from './history-actions.js';
 import { openCherryPickModal } from './cherry-pick.js';
+import { getConfiguredExternalEditor } from './settings-modal.js';
 
 async function refreshGitBranches() {
   const data = await invoke('git_branches', { repoPath: gitState.repoRoot });
@@ -331,7 +332,7 @@ function openFilePathContextMenu(x, y, rawPath) {
       label: 'Reveal in Finder',
       onClick: () => invoke('reveal_in_finder', { path: abs }).catch(() => openFileInEditor('finder', abs)),
     },
-    { label: 'Open in External Editor', onClick: () => openFileInEditor('vscode', abs) },
+    { label: 'Open in External Editor', onClick: () => openFileInEditor(getConfiguredExternalEditor().app, abs) },
     { label: 'Open with Default Program', onClick: () => openFileInEditor('default', abs) },
     { sep: true },
     { label: 'Copy File Path', onClick: () => copyWithToast(abs, 'Copied file path') },
