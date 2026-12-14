@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capabilities for Git Studio macOS app",
-  "windows": ["main", "pr-*"],
+  "windows": ["main", "pr-*", "explore"],
   "permissions": [
     "core:default",
     "dialog:default",

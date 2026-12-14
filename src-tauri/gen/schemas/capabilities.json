@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capabilities for Git Studio macOS app","local":true,"windows":["main","pr-*"],"permissions":["core:default","dialog:default","opener:default"]}}
+{"default":{"identifier":"default","description":"Default capabilities for Git Studio macOS app","local":true,"windows":["main","pr-*","explore"],"permissions":["core:default","dialog:default","opener:default"]}}

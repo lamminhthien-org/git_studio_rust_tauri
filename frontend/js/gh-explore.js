@@ -1,5 +1,6 @@
 import { invoke, escapeHtml, openUrlInBrowser, parseRustError, showToast } from './utils.js';
 import { appState } from './state.js';
+import { openCloneModal, setCloneMode } from './clone.js';
 
 const modal = document.getElementById('ghExploreModal');
 const openBtn = document.getElementById('openGhExploreBtn');
@@ -228,13 +229,15 @@ function renderResults() {
   });
 
   resultsEl.querySelectorAll('[data-clone-url]').forEach((el) => {
-    el.addEventListener('click', () => {
+    el.addEventListener('click', async () => {
       const cloneUrl = el.getAttribute('data-clone-url');
       if (!cloneUrl) return;
-      closeGhExploreModal();
+      if (!document.body.classList.contains('explore-standalone-window')) {
+        closeGhExploreModal();
+      }
+      await openCloneModal();
+      setCloneMode('url');
       const cloneUrlInput = document.getElementById('cloneUrlInput');
-      const openCloneBtn = document.getElementById('openCloneModalBtn');
-      if (openCloneBtn) openCloneBtn.click();
       if (cloneUrlInput) {
         cloneUrlInput.value = cloneUrl;
         cloneUrlInput.dispatchEvent(new Event('input', { bubbles: true }));

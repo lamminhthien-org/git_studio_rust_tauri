@@ -3638,8 +3638,11 @@ body.pr-standalone-window #prModal .pr-dialog {
 }
 
 /* Standalone Explore Repositories Window */
-body.explore-standalone-window > *:not(#ghExploreModal):not(#toast):not(#toastContainer) {
+body.explore-standalone-window > *:not(#ghExploreModal):not(#cloneModal):not(#toast):not(#toastContainer) {
   display: none !important;
+}
+body.explore-standalone-window #cloneModal {
+  z-index: 2100;
 }
 body.explore-standalone-window #ghExploreModal {
   padding: 0;
