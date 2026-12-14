@@ -3,6 +3,8 @@ import { getActiveRepo, gitState } from './state.js';
 import { withLoading } from './repository.js';
 import { refreshAllGit } from './stashes-sync.js';
 import { pollBranchCi } from './ci.js';
+import { isFeatureEnabled } from './feature-flags.js';
+import { isPrTabActive, openPrTab } from './tabs.js';
 
 // ---- Pull Requests ----
 const prUI = {
@@ -11,6 +13,7 @@ const prUI = {
   backBtn: document.getElementById('prBackBtn'),
   refreshBtn: document.getElementById('prRefreshBtn'),
   webBtn: document.getElementById('prOpenWebBtn'),
+  attachTabBtn: document.getElementById('prAttachTabBtn'),
   popoutBtn: document.getElementById('prPopoutBtn'),
   closeBtn: document.getElementById('prCloseBtn'),
   listView: document.getElementById('prListView'),
@@ -25,6 +28,24 @@ const prState = { listState: 'open', pulls: [], webUrl: '', number: null, tab: '
 let prListSeq = 0;
 let prDetailSeq = 0;
 let prChecksPendingVisible = false;
+
+function isPrViewOpen() {
+  return prUI.modal.classList.contains('open') || isPrTabActive();
+}
+
+function mountPrDetailToModal() {
+  const dialog = prUI.modal?.querySelector('.ghd-dialog');
+  if (dialog && prUI.detailView && prUI.detailView.parentElement !== dialog) {
+    dialog.insertBefore(prUI.detailView, prUI.createView || null);
+  }
+}
+
+function mountPrDetailToTab() {
+  const tabBody = document.getElementById('prTabBody');
+  if (tabBody && prUI.detailView && prUI.detailView.parentElement !== tabBody) {
+    tabBody.appendChild(prUI.detailView);
+  }
+}
 
 function prArgs(extra) {
   const active = getActiveRepo();
@@ -66,7 +87,7 @@ function prStopPolling() {
 
 function schedulePrChecksPoll(seq) {
   prStopPolling();
-  if (seq !== prDetailSeq || !prUI.modal.classList.contains('open') || !prState.detail) return;
+  if (seq !== prDetailSeq || !isPrViewOpen() || !prState.detail) return;
   if (document.hidden) {
     prChecksPendingVisible = true;
     return;
@@ -92,6 +113,8 @@ function closePrModal() {
 }
 
 function openPrModal() {
+  mountPrDetailToModal();
+  if (prUI.attachTabBtn) prUI.attachTabBtn.style.display = 'none';
   if (!getActiveRepo()) return;
   prUI.modal.classList.add('open');
   showPrList();
@@ -120,6 +143,9 @@ function openCreatePrView() {
   prState.number = null;
   prUI.title.textContent = '🔃 Create Pull Request';
   prUI.backBtn.style.display = '';
+  if (prUI.attachTabBtn) {
+    prUI.attachTabBtn.style.display = isFeatureEnabled('tabs') && !isPrTabActive() ? '' : 'none';
+  }
   prUI.listView.style.display = 'none';
   prUI.detailView.style.display = 'none';
   prUI.createView.style.display = '';
@@ -252,6 +278,9 @@ async function openPrDetail(number, tab) {
   prState.showFileTree = true;
   prState.detail = prState.comments = prState.checks = prState.files = null;
   prUI.backBtn.style.display = '';
+  if (prUI.attachTabBtn) {
+    prUI.attachTabBtn.style.display = isFeatureEnabled('tabs') && !isPrTabActive() ? '' : 'none';
+  }
   prUI.listView.style.display = 'none';
   prUI.detailView.style.display = '';
   if (prUI.createView) prUI.createView.style.display = 'none';
@@ -267,7 +296,7 @@ async function reloadPrDetail() {
   prStopPolling();
   try {
     const detail = await invoke('pr_detail', prArgs({ number }));
-    if (seq !== prDetailSeq || prState.number !== number || !prUI.modal.classList.contains('open')) return;
+    if (seq !== prDetailSeq || prState.number !== number || !isPrViewOpen()) return;
     prState.detail = detail;
     renderPrDetail();
     const [comments, checks, files] = await Promise.all([
@@ -275,7 +304,7 @@ async function reloadPrDetail() {
       invoke('pr_checks', prArgs({ sha: detail.headSha })).catch((e) => ({ error: parseRustError(e).message })),
       invoke('pr_files', prArgs({ number })).catch((e) => ({ error: parseRustError(e).message })),
     ]);
-    if (seq !== prDetailSeq || prState.number !== number || !prUI.modal.classList.contains('open')) return;
+    if (seq !== prDetailSeq || prState.number !== number || !isPrViewOpen()) return;
     prState.comments = comments;
     prState.checks = checks;
     prState.files = files;
@@ -287,14 +316,14 @@ async function reloadPrDetail() {
       schedulePrChecksPoll(seq);
     }
   } catch (err) {
-    if (seq !== prDetailSeq || prState.number !== number || !prUI.modal.classList.contains('open')) return;
+    if (seq !== prDetailSeq || prState.number !== number || !isPrViewOpen()) return;
     prUI.detailView.innerHTML = '<div class="pr-empty pr-error">' + escapeHtml(parseRustError(err).message) + '</div>';
   }
 }
 
 async function refreshPrChecks(seq = prDetailSeq) {
   const d = prState.detail;
-  if (seq !== prDetailSeq || !d || !prUI.modal.classList.contains('open') || prState.number !== d.number) {
+  if (seq !== prDetailSeq || !d || !isPrViewOpen() || prState.number !== d.number) {
     prStopPolling();
     return;
   }
@@ -304,7 +333,7 @@ async function refreshPrChecks(seq = prDetailSeq) {
   }
   try {
     const checks = await invoke('pr_checks', prArgs({ sha: d.headSha }));
-    if (seq !== prDetailSeq || prState.number !== d.number || !prUI.modal.classList.contains('open')) return;
+    if (seq !== prDetailSeq || prState.number !== d.number || !isPrViewOpen()) return;
     prState.checks = checks;
     if (!prUI.detailView.contains(document.activeElement) || document.activeElement.tagName === 'BODY') renderPrDetail();
     if (checks && checks.overall === 'pending' && d.state === 'open') {
@@ -313,7 +342,7 @@ async function refreshPrChecks(seq = prDetailSeq) {
       prStopPolling();
     }
   } catch {
-    if (seq === prDetailSeq && prUI.modal.classList.contains('open') && prState.detail?.state === 'open') {
+    if (seq === prDetailSeq && isPrViewOpen() && prState.detail?.state === 'open') {
       schedulePrChecksPoll(seq);
     }
   }
@@ -797,7 +826,7 @@ async function prRunActionInner(btn) {
       const n = await invoke('pr_rerun_checks', prArgs({ sha: d.headSha }));
       showToast('Re-running ' + n + ' workflow' + (n === 1 ? '' : 's'));
       await new Promise((r) => setTimeout(r, 2000));
-      if (prUI.modal.classList.contains('open') && prState.number === rerunNumber && prDetailSeq === rerunSeq) {
+      if (isPrViewOpen() && prState.number === rerunNumber && prDetailSeq === rerunSeq) {
         await reloadPrDetail();
       }
       pollBranchCi();
@@ -926,4 +955,37 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-export { closePrModal, openCreatePrModal, openPrDetail, openPrModal, openPrStandalone, prUI };
+async function openPrInTab(number) {
+  const tabTitle = document.getElementById('prTabTitle');
+  if (tabTitle) tabTitle.textContent = 'Pull Request #' + number;
+  mountPrDetailToTab();
+  await openPrDetail(number);
+  if (tabTitle && prState.detail?.title) {
+    tabTitle.textContent = '#' + number + ' ' + prState.detail.title;
+  }
+}
+
+if (prUI.attachTabBtn) {
+  prUI.attachTabBtn.onclick = async () => {
+    const active = getActiveRepo();
+    if (!active || prState.number == null) return;
+    const num = prState.number;
+    const title = prState.detail?.title || '';
+    closePrModal();
+    await openPrTab(active, num, title);
+  };
+}
+
+const prTabRefreshBtn = document.getElementById('prTabRefreshBtn');
+if (prTabRefreshBtn) {
+  prTabRefreshBtn.onclick = () => withLoading(prTabRefreshBtn, () => reloadPrDetail());
+}
+const prTabOpenWebBtn = document.getElementById('prTabOpenWebBtn');
+if (prTabOpenWebBtn) {
+  prTabOpenWebBtn.onclick = () => {
+    const url = prUI.webBtn.dataset.url || (prState.webUrl ? prState.webUrl + '/pull/' + prState.number : '');
+    if (url) openUrlInBrowser(url);
+  };
+}
+
+export { closePrModal, mountPrDetailToModal, openCreatePrModal, openPrDetail, openPrInTab, openPrModal, openPrStandalone, prUI };

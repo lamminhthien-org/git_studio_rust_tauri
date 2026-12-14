@@ -434,6 +434,38 @@ async fn git_diff(
 }
 
 #[tauri::command]
+async fn git_search_files(
+    repo_path: String,
+    query: String,
+    max_results: Option<usize>,
+) -> Result<git::FileSearchResponse, String> {
+    tokio::task::spawn_blocking(move || git::search_repo_files(&repo_path, &query, max_results))
+        .await
+        .map_err(|e| format!("Task join error: {e}"))?
+}
+
+#[tauri::command]
+async fn git_search_code(
+    repo_path: String,
+    query: String,
+    case_sensitive: Option<bool>,
+    use_regex: Option<bool>,
+    max_files: Option<usize>,
+) -> Result<git::CodeSearchResponse, String> {
+    tokio::task::spawn_blocking(move || {
+        git::search_repo_code(
+            &repo_path,
+            &query,
+            case_sensitive.unwrap_or(false),
+            use_regex.unwrap_or(false),
+            max_files,
+        )
+    })
+    .await
+    .map_err(|e| format!("Task join error: {e}"))?
+}
+
+#[tauri::command]
 async fn git_read_media_preview(
     repo_path: String,
     file_path: String,
@@ -1079,6 +1111,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             git_read_media_preview,
+            git_search_files,
+            git_search_code,
             get_app_state,
             set_theme,
             set_zoom,

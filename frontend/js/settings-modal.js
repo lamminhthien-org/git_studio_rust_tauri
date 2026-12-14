@@ -1,4 +1,5 @@
 import { invoke, showToast } from './utils.js';
+import { FEATURE_FLAGS, getFeatureFlags, setFeatureEnabled } from './feature-flags.js';
 import { appState } from './state.js';
 import { applyTheme } from './theme.js';
 import { withLoading } from './repository.js';
@@ -101,6 +102,7 @@ const TABS = [
   { id: 'prompts', label: 'Prompts', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' },
   { id: 'advanced', label: 'Advanced', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>' },
   { id: 'accessibility', label: 'Accessibility', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="4" r="1"/><path d="m18 19 1-7-6 1"/><path d="m5 8 3-3 5.5 3-2.36 3.5"/><path d="M4.24 14.5a5 5 0 0 0 6.88 6"/><path d="M13.76 17.5a5 5 0 0 0-6.88-6"/></svg>' },
+  { id: 'feature-flags', label: 'Feature Flags', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></svg>' },
 ];
 
 let modalEl = null;
@@ -412,6 +414,24 @@ function ensureModalMounted() {
               <span>Show check marks in the diff</span>
             </label>
           </section>
+
+          <!-- 10. Feature Flags -->
+          <section class="settings-panel" data-settings-panel="feature-flags">
+            <h3 class="settings-section-title">Feature Flags</h3>
+            <p class="settings-subtitle">Enable or disable experimental and workspace features.</p>
+            <div id="settingsFeatureFlagsList" class="settings-group">
+              ${FEATURE_FLAGS.map(
+                (flag) => `
+                <label class="settings-checkbox-row" style="align-items:flex-start;gap:10px;padding:8px 0;">
+                  <input type="checkbox" data-feature-flag="${flag.id}" style="margin-top:3px;" />
+                  <div>
+                    <div style="font-weight:500;">${flag.name}</div>
+                    <div style="font-size:12px;color:var(--muted);">${flag.description}</div>
+                  </div>
+                </label>`
+              ).join('')}
+            </div>
+          </section>
         </div>
       </div>
       <div class="settings-footer">
@@ -499,6 +519,9 @@ function wireModalEvents(root) {
     withLoading(saveBtn, async () => {
       collectFormValues(root);
       saveSettings(draftSettings);
+      root.querySelectorAll('input[data-feature-flag]').forEach((cb) => {
+        setFeatureEnabled(cb.dataset.featureFlag, cb.checked);
+      });
       try {
         await invoke('set_global_git_config', {
           userName: draftSettings.gitAuthorName,
@@ -584,6 +607,10 @@ function renderAccountsAndCopilot(root) {
 
 function populateFormValues(root) {
   const s = draftSettings;
+  const flags = getFeatureFlags();
+  root.querySelectorAll('input[data-feature-flag]').forEach((cb) => {
+    cb.checked = Boolean(flags[cb.dataset.featureFlag]);
+  });
   root.querySelector('#setExternalEditor').value = s.externalEditor;
   root.querySelector('#setCustomEditorFields').style.display =
     s.externalEditor === 'Configure Custom Editor...' ? 'flex' : 'none';

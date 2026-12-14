@@ -1,10 +1,14 @@
 import { escapeHtml, invoke, openFolderDialog, parseRustError, showToast } from './utils.js';
+import { isFeatureEnabled } from './feature-flags.js';
+import { openRepoTab } from './tabs.js';
 import { appState, getAccountById, getActiveRepo, gitState } from './state.js';
 import { el } from './dom.js';
 import { applyTheme, applyZoom } from './theme.js';
 import { bumpRefreshGeneration, getLastRefreshCompletedAt, refreshAllGit, refreshGitStatus, switchGitTab } from './stashes-sync.js';
 import { closePrModal } from './pull-requests.js';
 import { updatePrBadge } from './ci.js';
+import { EDITOR_APP_MAP, loadSettings } from './settings-modal.js';
+import { copyWithToast, openSimpleContextMenu } from './branches-commits.js';
 
 // ---- App State Sync & Rail Rendering ----
 const REPO_RAIL_COLLAPSED_KEY = 'git-studio-rail-collapsed';
@@ -120,13 +124,58 @@ function renderRail() {
           railRepoActionInFlight = false;
         }
       };
+      row.oncontextmenu = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const settings = loadSettings();
+        const editorInfo = EDITOR_APP_MAP[settings.externalEditor] || EDITOR_APP_MAP['Visual Studio Code'];
+        const openExt = (app) =>
+          invoke('open_external', { app, repoPath: repo.path }).catch((err) => showToast(parseRustError(err).message));
+        openSimpleContextMenu(e.clientX, e.clientY, repo.name, [
+          { label: 'Open on GitHub', onClick: () => openExt('github') },
+          { label: 'Open in ' + (settings.externalEditor || 'External Editor'), onClick: () => openExt(editorInfo.app) },
+          { label: 'Show in Finder', onClick: () => openExt('finder') },
+          { sep: true },
+          { label: 'Copy Repository Path', onClick: () => copyWithToast(repo.path, 'Copied repository path') },
+          {
+            label: 'Open in New Window',
+            onClick: () =>
+              invoke('open_repo_window', { repoId: repo.id, repoName: repo.name }).catch((err) =>
+                showToast('Open window failed: ' + parseRustError(err).message)
+              ),
+          },
+          { sep: true },
+          {
+            label: 'Remove from List',
+            danger: true,
+            onClick: async () => {
+              if (railRepoActionInFlight) return;
+              railRepoActionInFlight = true;
+              try {
+                const updated = await invoke('remove_repository', { repoId: repo.id });
+                applyAppState(updated);
+                await syncActiveRepoView();
+                showToast('Removed ' + repo.name + ' from list');
+              } catch (err) {
+                showToast('Remove repo failed: ' + parseRustError(err).message);
+              } finally {
+                railRepoActionInFlight = false;
+              }
+            },
+          },
+        ]);
+      };
       row.onclick = async () => {
         if (railRepoActionInFlight) return;
         railRepoActionInFlight = true;
         try {
-          const updated = await invoke('set_active_repository', { repoId: repo.id });
-          applyAppState(updated);
-          await syncActiveRepoView();
+          if (isFeatureEnabled('tabs')) {
+            await openRepoTab(repo);
+          } else {
+            const updated = await invoke('set_active_repository', { repoId: repo.id });
+            applyAppState(updated);
+            await syncActiveRepoView();
+          }
         } catch (err) {
           showToast('Switch repo failed: ' + parseRustError(err).message);
         } finally {

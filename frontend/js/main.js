@@ -2,7 +2,9 @@ import { invoke, parseRustError, showToast } from './utils.js';
 import { appState, gitState } from './state.js';
 import { applyTheme } from './theme.js';
 import { applyAppState, applyRepoRailCollapsed, renderRail, syncActiveRepoView } from './rail.js';
-import { openPrStandalone } from './pull-requests.js';
+import { openPrInTab, openPrStandalone } from './pull-requests.js';
+import { isFeatureEnabled } from './feature-flags.js';
+import { getActiveTab, initTabs, openRepoTab, tabsState } from './tabs.js';
 import './dom.js';
 import './repository.js';
 import './accounts.js';
@@ -17,6 +19,7 @@ import './stashes-sync.js';
 import './searchable-select.js';
 import './events.js';
 import './ci.js';
+import { initSearchHandlers } from './search.js';
 import { openExploreStandalone } from './gh-explore.js';
 
 // ---- Boot ----
@@ -29,6 +32,7 @@ if (standaloneWindow === 'pr') {
 }
 
 applyTheme(appState.theme, { persist: false });
+initSearchHandlers();
 (async function init() {
   try {
     const state = await invoke('get_app_state');
@@ -53,7 +57,69 @@ applyTheme(appState.theme, { persist: false });
         renderRail();
       }
     }
-    await syncActiveRepoView();
+    initTabs({
+      onActivateRepo: async (repoId) => {
+        const prTabView = document.getElementById('prTabView');
+        if (prTabView) prTabView.style.display = 'none';
+        if (appState.activeRepoId !== repoId) {
+          const updated = await invoke('set_active_repository', { repoId });
+          applyAppState(updated);
+        }
+        await syncActiveRepoView();
+      },
+      onActivatePr: async (repoId, prNumber) => {
+        if (appState.activeRepoId !== repoId) {
+          const updated = await invoke('set_active_repository', { repoId });
+          applyAppState(updated);
+        }
+        const welcomeView = document.getElementById('welcomeView');
+        const gitStudioView = document.getElementById('gitStudioView');
+        const prTabView = document.getElementById('prTabView');
+        if (welcomeView) welcomeView.style.display = 'none';
+        if (gitStudioView) gitStudioView.style.display = 'none';
+        if (prTabView) prTabView.style.display = 'flex';
+        await openPrInTab(prNumber);
+      },
+      onPopoutRepo: async (repoId) => {
+        const repo = appState.repositories.find((r) => r.id === repoId);
+        if (!repo) return;
+        await invoke('open_repo_window', { repoId: repo.id, repoName: repo.name });
+      },
+      onPopoutPr: async (repoId, prNumber) => {
+        const repo = appState.repositories.find((r) => r.id === repoId);
+        if (!repo) return;
+        await invoke('open_pr_window', { repoPath: repo.path, repoName: repo.name, prNumber });
+      },
+      onAllClosed: async () => {
+        const prTabView = document.getElementById('prTabView');
+        if (prTabView) prTabView.style.display = 'none';
+        await syncActiveRepoView();
+      },
+    });
+    if (isFeatureEnabled('tabs')) {
+      const activeTab = getActiveTab();
+      if (activeTab && activeTab.type === 'pr') {
+        const prTabView = document.getElementById('prTabView');
+        const welcomeView = document.getElementById('welcomeView');
+        const gitStudioView = document.getElementById('gitStudioView');
+        if (welcomeView) welcomeView.style.display = 'none';
+        if (gitStudioView) gitStudioView.style.display = 'none';
+        if (prTabView) prTabView.style.display = 'flex';
+        if (appState.activeRepoId !== activeTab.repoId && appState.repositories.some((r) => r.id === activeTab.repoId)) {
+          const updated = await invoke('set_active_repository', { repoId: activeTab.repoId });
+          applyAppState(updated);
+        }
+        await openPrInTab(activeTab.prNumber);
+      } else {
+        await syncActiveRepoView();
+        const activeRepo = appState.repositories.find((r) => r.id === appState.activeRepoId);
+        if (activeRepo && tabsState.tabs.length === 0) {
+          await openRepoTab(activeRepo);
+        }
+      }
+    } else {
+      await syncActiveRepoView();
+    }
   } catch (err) {
     showToast('Init error: ' + parseRustError(err).message);
   }

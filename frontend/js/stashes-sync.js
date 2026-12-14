@@ -252,6 +252,9 @@ function switchGitTab(tabName) {
   if (el.tabWorktrees) {
     el.tabWorktrees.style.display = tabName === 'worktrees' ? 'grid' : 'none';
   }
+  if (el.tabSearch) {
+    el.tabSearch.style.display = tabName === 'search' ? 'grid' : 'none';
+  }
 
   if (tabName === 'history' && dirtyTabs.history && gitState.repoRoot) {
     dirtyTabs.history = false;
@@ -261,6 +264,8 @@ function switchGitTab(tabName) {
     refreshGitStashes().catch((err) => showToast('Stashes error: ' + parseRustError(err).message));
   } else if (tabName === 'worktrees' && gitState.repoRoot) {
     refreshGitWorktrees();
+  } else if (tabName === 'search' && el.repoSearchInput) {
+    setTimeout(() => el.repoSearchInput.focus(), 0);
   }
 }
 
