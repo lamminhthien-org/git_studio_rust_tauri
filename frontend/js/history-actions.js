@@ -418,6 +418,7 @@ function handleCommitRowClick(commit, idx, e) {
 
 async function refreshGitCommits() {
   const branch = el.historyBranchSelect.value || '';
+  const currentBranch = (gitState.branches && gitState.branches.current) || (gitState.status && gitState.status.branch) || '';
   const commits = await invoke('git_commits', {
     repoPath: gitState.repoRoot,
     branch,
@@ -431,6 +432,26 @@ async function refreshGitCommits() {
     gitState.commitSelectionAnchor = -1;
   }
   renderCommitRows();
+
+  if (branch && currentBranch && branch !== currentBranch) {
+    el.historyDiffHead.textContent = 'Comparing ' + currentBranch + '... ' + branch;
+    el.historyDiffBody.innerHTML = '<div class="git-empty">Loading branch comparison...</div>';
+    try {
+      const diff = await invoke('git_branch_diff', {
+        repoPath: gitState.repoRoot,
+        base: currentBranch,
+        head: branch,
+      });
+      el.historyDiffHead.textContent = 'Comparing ' + currentBranch + '... ' + branch;
+      el.historyDiffBody.innerHTML = '';
+      renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, el.historyDiffHead.textContent, diff);
+    } catch (err) {
+      el.historyDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
+    }
+  } else {
+    el.historyDiffHead.textContent = 'Select a commit to view diff (Shift+Click to select multiple)';
+    el.historyDiffBody.innerHTML = '<div class="git-empty">Click any commit on the left to inspect its changes, Shift+Click to select multiple commits, or click Cherry-pick to cherry-pick.</div>';
+  }
 }
 
 async function selectCommit(commit) {

@@ -542,6 +542,13 @@ async fn git_commit_diff(repo_path: String, sha: String) -> Result<String, Strin
 }
 
 #[tauri::command]
+async fn git_branch_diff(repo_path: String, base: String, head: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || git::get_branch_diff(Path::new(&repo_path), &base, &head))
+        .await
+        .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
 async fn git_multi_commit_diff(repo_path: String, shas: Vec<String>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || git::get_multi_commit_diff(Path::new(&repo_path), &shas))
         .await
@@ -1118,6 +1125,7 @@ pub fn run() {
             git_rename_branch,
             git_commits,
             git_commit_diff,
+            git_branch_diff,
             git_multi_commit_diff,
             git_commit,
             git_push,

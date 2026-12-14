@@ -1133,6 +1133,27 @@ pub fn get_commit_diff(repo_root: &Path, sha: &str) -> Result<String, String> {
     run_git_diff_bounded(repo_root, &["show", "--stat", "--patch", clean])
 }
 
+pub fn get_branch_diff(repo_root: &Path, base: &str, head: &str) -> Result<String, String> {
+    let base = base.trim();
+    let head = head.trim();
+    for ref_name in [base, head] {
+        if ref_name.is_empty()
+            || ref_name.starts_with('-')
+            || ref_name.chars().any(char::is_whitespace)
+        {
+            return Err("Invalid branch name.".to_string());
+        }
+        let args = ["rev-parse", "--verify", ref_name];
+        run_git(repo_root, &args, &GitRunOptions::default())?;
+    }
+    if base == head {
+        return Ok(String::new());
+    }
+
+    let range = format!("{base}...{head}");
+    run_git_diff_bounded(repo_root, &["diff", "--stat", "--patch", &range])
+}
+
 pub fn get_multi_commit_diff(repo_root: &Path, shas: &[String]) -> Result<String, String> {
     if shas.is_empty() {
         return Ok(String::new());
