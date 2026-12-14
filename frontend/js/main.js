@@ -1,7 +1,7 @@
 import { invoke, parseRustError, showToast } from './utils.js';
 import { appState, gitState } from './state.js';
 import { applyTheme } from './theme.js';
-import { applyAppState, renderRail, syncActiveRepoView } from './rail.js';
+import { applyAppState, applyRepoRailCollapsed, renderRail, syncActiveRepoView } from './rail.js';
 import { openPrStandalone } from './pull-requests.js';
 import './dom.js';
 import './repository.js';
@@ -46,6 +46,7 @@ applyTheme(appState.theme, { persist: false });
       return;
     }
     if (standaloneWindow === 'repo') {
+      applyRepoRailCollapsed(true);
       const repoId = urlParams.get('repoId');
       if (repoId && appState.repositories.some((r) => r.id === repoId)) {
         appState.activeRepoId = repoId;
