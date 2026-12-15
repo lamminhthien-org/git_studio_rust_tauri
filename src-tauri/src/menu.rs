@@ -184,11 +184,6 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("open-in-github-copilot", "Open in GitHub Copilot")
-                .accelerator("Shift+CmdOrCtrl+J")
-                .build(app)?,
-        )
-        .item(
             &MenuItemBuilder::with_id("open-with", "Open With...")
                 .accelerator("Alt+Shift+CmdOrCtrl+A")
                 .build(app)?,

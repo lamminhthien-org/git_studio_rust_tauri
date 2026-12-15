@@ -691,8 +691,8 @@ if (commitGearBtn && commitGearMenu) {
 
 function getCoAuthorSuggestions(query) {
   const q = (query || '').replace(/^@/, '').trim().toLowerCase();
-  const list = [{ name: 'Copilot', email: 'Copilot@users.noreply.github.com' }];
-  const seen = new Set(['copilot@users.noreply.github.com']);
+  const list = [];
+  const seen = new Set();
   (gitState.commits || []).forEach((c) => {
     const email = (c.authorEmail || c.email || '').trim();
     const name = (c.author || c.authorName || '').trim();

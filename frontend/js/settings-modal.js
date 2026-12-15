@@ -30,7 +30,6 @@ const DEFAULT_SETTINGS = {
   customEditorPath: '',
   customEditorArgs: '%TARGET_PATH%',
   shell: 'Ghostty',
-  copilotAppLocation: '/Applications/GitHub Copilot.app',
   // Git
   gitIdentityMode: 'global', // 'global' | 'per-account'
   gitAuthorName: '',
@@ -96,7 +95,6 @@ function applyVisualSettings(settings, { persist = false } = {}) {
 const TABS = [
   { id: 'accounts', label: 'Accounts', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>' },
   { id: 'integrations', label: 'Integrations', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>' },
-  { id: 'copilot', label: 'Copilot', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>' },
   { id: 'git', label: 'Git', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>' },
   { id: 'appearance', label: 'Appearance', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>' },
   { id: 'notifications', label: 'Notifications', icon: '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>' },
@@ -142,7 +140,7 @@ function ensureModalMounted() {
             <div class="settings-accounts-header">
               <div>
                 <h3 class="settings-section-title">Accounts</h3>
-                <p class="settings-subtitle">Sign in to your GitHub.com or GitHub Enterprise account to access repositories and Copilot.</p>
+                <p class="settings-subtitle">Sign in to your GitHub.com or GitHub Enterprise account to access repositories.</p>
               </div>
               <div class="settings-dropdown-wrap">
                 <button type="button" id="settingsAddAccountBtn" class="settings-btn settings-btn-primary">+ Add Account ▾</button>
@@ -204,27 +202,9 @@ function ensureModalMounted() {
                 </select>
               </div>
             </div>
-
-            <div class="settings-group">
-              <h3 class="settings-section-title">GitHub Copilot</h3>
-              <div class="settings-field">
-                <label class="settings-label" for="setCopilotAppLocation">App location</label>
-                <div class="settings-input-row">
-                  <input id="setCopilotAppLocation" class="settings-input" />
-                  <button type="button" id="setChooseCopilotBtn" class="settings-btn">Choose...</button>
-                </div>
-              </div>
-            </div>
           </section>
 
-          <!-- 3. Copilot -->
-          <section class="settings-panel" data-settings-panel="copilot">
-            <h3 class="settings-section-title">GitHub.com</h3>
-            <p class="settings-subtitle">Manage GitHub Copilot usage and preferences for your signed-in accounts.</p>
-            <div id="settingsCopilotAccounts" class="settings-group"></div>
-          </section>
-
-          <!-- 4. Git -->
+          <!-- 3. Git -->
           <section class="settings-panel" data-settings-panel="git">
             <div class="settings-subtabs" role="tablist">
               <button type="button" class="settings-subtab active" data-git-subtab="author">Author</button>
@@ -551,14 +531,12 @@ function switchSettingsTab(tabId) {
   });
 }
 
-function renderAccountsAndCopilot(root) {
+function renderAccounts(root) {
   const accounts = Array.isArray(appState?.accounts) ? appState.accounts : [];
   const accountsList = root.querySelector('#settingsAccountsList');
-  const copilotList = root.querySelector('#settingsCopilotAccounts');
 
   if (accounts.length === 0) {
     accountsList.innerHTML = `<div class="settings-subtitle">No accounts signed in yet. Click <strong>+ Add Account</strong> to sign in.</div>`;
-    copilotList.innerHTML = `<div class="settings-subtitle">Sign in to a GitHub.com account to view Copilot usage.</div>`;
     return;
   }
 
@@ -572,36 +550,6 @@ function renderAccountsAndCopilot(root) {
           <div class="settings-account-meta">@${acc.login || 'user'} · ${acc.host || 'GitHub.com'}</div>
         </div>
         <button type="button" class="settings-btn" title="Account options">•••</button>
-      </div>`
-    )
-    .join('');
-
-  copilotList.innerHTML = accounts
-    .map(
-      (acc) => `
-      <div class="settings-account-card" style="flex-direction:column;align-items:stretch;">
-        <div style="display:flex;align-items:center;gap:12px;">
-          <div class="settings-account-avatar">${(acc.name || acc.login || 'U')[0].toUpperCase()}</div>
-          <div class="settings-account-info">
-            <div class="settings-account-name">${acc.name || acc.login || 'GitHub User'}</div>
-            <div class="settings-account-meta">@${acc.login || 'user'} · GitHub.com</div>
-          </div>
-          <button type="button" class="settings-btn">Configure...</button>
-        </div>
-        <div class="copilot-usage-list">
-          <div class="copilot-usage-item">
-            <div class="copilot-usage-header"><span>Chat messages</span><span>18%</span></div>
-            <div class="copilot-progress-track"><div class="copilot-progress-fill" style="width:18%"></div></div>
-          </div>
-          <div class="copilot-usage-item">
-            <div class="copilot-usage-header"><span>Code completions</span><span>42%</span></div>
-            <div class="copilot-progress-track"><div class="copilot-progress-fill" style="width:42%"></div></div>
-          </div>
-          <div class="copilot-usage-item">
-            <div class="copilot-usage-header"><span>AI credits (resets monthly)</span><span>12%</span></div>
-            <div class="copilot-progress-track"><div class="copilot-progress-fill" style="width:12%"></div></div>
-          </div>
-        </div>
       </div>`
     )
     .join('');
@@ -619,7 +567,6 @@ function populateFormValues(root) {
   root.querySelector('#setCustomEditorPath').value = s.customEditorPath;
   root.querySelector('#setCustomEditorArgs').value = s.customEditorArgs;
   root.querySelector('#setShell').value = s.shell;
-  root.querySelector('#setCopilotAppLocation').value = s.copilotAppLocation;
 
   root.querySelectorAll('input[name="gitIdentityMode"]').forEach((r) => {
     r.checked = r.value === s.gitIdentityMode;
@@ -661,7 +608,6 @@ function collectFormValues(root) {
   draftSettings.customEditorPath = root.querySelector('#setCustomEditorPath').value.trim();
   draftSettings.customEditorArgs = root.querySelector('#setCustomEditorArgs').value.trim() || '%TARGET_PATH%';
   draftSettings.shell = root.querySelector('#setShell').value;
-  draftSettings.copilotAppLocation = root.querySelector('#setCopilotAppLocation').value.trim();
 
   const checkedMode = root.querySelector('input[name="gitIdentityMode"]:checked');
   draftSettings.gitIdentityMode = checkedMode ? checkedMode.value : 'global';
@@ -713,7 +659,7 @@ export async function openSettingsModal(initialTab = 'accounts') {
     if (seq !== settingsOpenSeq) return;
     // Optional Tauri command
   }
-  renderAccountsAndCopilot(root);
+  renderAccounts(root);
   populateFormValues(root);
   switchSettingsTab(initialTab);
   root.classList.add('open');
