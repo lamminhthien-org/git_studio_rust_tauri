@@ -141,6 +141,7 @@ const el = {
   conflictModal: document.getElementById('gitConflictModal'),
   conflictModalTitle: document.getElementById('gitConflictModalTitle'),
   conflictModalCloseBtn: document.getElementById('gitConflictModalCloseBtn'),
+  conflictEditorSelect: document.getElementById('gitConflictEditorSelect'),
   conflictSummaryBar: document.getElementById('gitConflictSummaryBar'),
   conflictSummaryText: document.getElementById('gitConflictSummaryText'),
   conflictRecheckBtn: document.getElementById('gitConflictRecheckBtn'),

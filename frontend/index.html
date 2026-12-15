@@ -639,8 +639,14 @@
         <button id="gitConflictModalCloseBtn" class="ghd-dialog-close" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
       <div class="ghd-dialog-body">
-        <div id="gitConflictIntro" style="font-size:12.5px;color:var(--muted)">
-          Open the conflicted files in VS Code or resolve them inline below, then continue.
+        <div class="ghd-conflict-intro-row">
+          <div id="gitConflictIntro" class="ghd-conflict-intro">
+            Open the conflicted files in your editor or resolve them inline below, then continue.
+          </div>
+          <label class="ghd-conflict-editor-picker" for="gitConflictEditorSelect">
+            <span>Editor</span>
+            <select id="gitConflictEditorSelect" class="ghd-conflict-editor-select" title="Choose external editor"></select>
+          </label>
         </div>
         <div id="gitConflictSummaryBar" class="ghd-conflict-summary unresolved">
           <span id="gitConflictSummaryText">Checking conflicts...</span>

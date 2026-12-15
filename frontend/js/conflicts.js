@@ -2,10 +2,51 @@ import { invoke, parseRustError, showToast } from './utils.js';
 import { gitState } from './state.js';
 import { el } from './dom.js';
 import { refreshGitStatus } from './stashes-sync.js';
+import { EDITOR_APP_MAP, getConfiguredExternalEditor, loadSettings, saveSettings } from './settings-modal.js';
 
 let conflictFilesListDelegated = false;
+let conflictEditorPickerBound = false;
 let resolverHunksDelegated = false;
 let currentConflictHunks = [];
+
+function syncConflictEditorPicker() {
+  const select = el.conflictEditorSelect;
+  if (!select) return;
+  if (!select.options.length) {
+    Object.entries(EDITOR_APP_MAP).forEach(([name, info]) => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = info.label;
+      select.appendChild(opt);
+    });
+  }
+  const settings = loadSettings();
+  const currentName = EDITOR_APP_MAP[settings.externalEditor] ? settings.externalEditor : 'Visual Studio Code';
+  if (select.value !== currentName) select.value = currentName;
+
+  if (!conflictEditorPickerBound) {
+    conflictEditorPickerBound = true;
+    select.addEventListener('change', () => {
+      const next = select.value;
+      if (!EDITOR_APP_MAP[next]) return;
+      saveSettings({ ...loadSettings(), externalEditor: next });
+      syncConflictEditorButtons();
+    });
+    window.addEventListener('git-studio-settings-changed', () => {
+      syncConflictEditorPicker();
+      syncConflictEditorButtons();
+    });
+  }
+}
+
+function syncConflictEditorButtons() {
+  if (!el.conflictFilesList) return;
+  const editorInfo = getConfiguredExternalEditor();
+  el.conflictFilesList.querySelectorAll('button[data-conflict-action="open-editor"]').forEach((btn) => {
+    btn.textContent = '💻 ' + editorInfo.label;
+    btn.title = 'Open in ' + editorInfo.label;
+  });
+}
 
 // ---- Conflict Resolution Modal ----
 function getConflictOpLabels(op) {
@@ -24,6 +65,7 @@ async function openConflictModal(preferredOp = null, focusFilePath = null) {
   currentConflictHunks = [];
   el.inlineResolver.classList.remove('open');
   el.conflictModal.classList.add('open');
+  syncConflictEditorPicker();
   await refreshConflictModal(preferredOp);
   if (focusFilePath) await openInlineConflictResolver(focusFilePath);
 }
@@ -91,10 +133,11 @@ function bindConflictFilesListEvents() {
     const row = btn.closest('.ghd-conflict-row');
     const filePath = row ? row.dataset.path : '';
     const action = btn.dataset.conflictAction;
-    if (action === 'vscode') {
-      invoke('open_external', { app: 'vscode', repoPath: gitState.repoRoot });
-    } else if (action === 'vsrustium') {
-      invoke('open_external', { app: 'vsrustium', repoPath: gitState.repoRoot });
+    if (action === 'open-editor') {
+      const editorInfo = getConfiguredExternalEditor();
+      invoke('open_external', { app: editorInfo.app, repoPath: gitState.repoRoot }).catch((err) => {
+        showToast(parseRustError(err).message);
+      });
     } else if (action === 'resolve' && filePath) {
       openInlineConflictResolver(filePath);
     } else if (action === 'mark-resolved' && filePath) {
@@ -163,19 +206,14 @@ function renderConflictFilesList() {
     row.querySelector('.ghd-conflict-path').textContent = filePath;
     const actions = row.querySelector('.ghd-conflict-actions');
     if (!isResolved) {
-      const vsBtn = document.createElement('button');
-      vsBtn.type = 'button';
-      vsBtn.className = 'ghd-btn ghd-btn-sm';
-      vsBtn.dataset.conflictAction = 'vscode';
-      vsBtn.textContent = '💻 VS Code';
-      actions.appendChild(vsBtn);
-
-      const vsRustiumBtn = document.createElement('button');
-      vsRustiumBtn.type = 'button';
-      vsRustiumBtn.className = 'ghd-btn ghd-btn-sm';
-      vsRustiumBtn.dataset.conflictAction = 'vsrustium';
-      vsRustiumBtn.textContent = '🦀 VSRustium';
-      actions.appendChild(vsRustiumBtn);
+      const editorInfo = getConfiguredExternalEditor();
+      const editorBtn = document.createElement('button');
+      editorBtn.type = 'button';
+      editorBtn.className = 'ghd-btn ghd-btn-sm';
+      editorBtn.dataset.conflictAction = 'open-editor';
+      editorBtn.textContent = '💻 ' + editorInfo.label;
+      editorBtn.title = 'Open in ' + editorInfo.label;
+      actions.appendChild(editorBtn);
 
       if (!conflict.binary && !conflict.missing) {
         const resolveBtn = document.createElement('button');
