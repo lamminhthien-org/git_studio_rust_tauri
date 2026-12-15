@@ -81,6 +81,44 @@ test('parseDiffFileSection handles renames, deletes and binaries', () => {
   assert.equal(bin.path, 'i.png');
 });
 
+test('parseSplitDiffRows pairs deletions and additions with line numbers', () => {
+  const c = load(['parseSplitDiffRows']);
+  const lines = [
+    'diff --git a/a.txt b/a.txt',
+    '--- a/a.txt',
+    '+++ b/a.txt',
+    '@@ -10,3 +10,4 @@',
+    ' ctx',
+    '-old1',
+    '+new1',
+    '+new2',
+    ' end',
+  ];
+  const rows = run(c, `parseSplitDiffRows(${JSON.stringify(lines)})`);
+  assert.equal(rows[0].type, 'meta');
+  assert.equal(rows[3].type, 'hunk');
+  assert.deepEqual(rows[4], {
+    type: 'context',
+    left: { num: 10, text: 'ctx', kind: 'ctx' },
+    right: { num: 10, text: 'ctx', kind: 'ctx' },
+  });
+  assert.deepEqual(rows[5], {
+    type: 'change',
+    left: { num: 11, text: 'old1', kind: 'del' },
+    right: { num: 11, text: 'new1', kind: 'add' },
+  });
+  assert.deepEqual(rows[6], {
+    type: 'change',
+    left: null,
+    right: { num: 12, text: 'new2', kind: 'add' },
+  });
+  assert.deepEqual(rows[7], {
+    type: 'context',
+    left: { num: 12, text: 'end', kind: 'ctx' },
+    right: { num: 13, text: 'end', kind: 'ctx' },
+  });
+});
+
 test('extractTagsFromRefs returns only tag names', () => {
   const c = load(['extractTagsFromRefs']);
   assert.deepEqual(run(c, `extractTagsFromRefs('HEAD -> main, tag: v1.0, origin/main, tag: v0.9')`), ['v1.0', 'v0.9']);

@@ -6,7 +6,10 @@ const COLLAPSE_FREE_THRESHOLD = 500;
 const EXPAND_ALL_FRAME_LINE_BUDGET = 2000;
 
 let diffWrapLines = true;
+let diffSplitView = false;
 let activeDiffMenuCleanup = null;
+const renderedUnifiedDiffs = new WeakMap();
+let activeHistorySplitRerender = null;
 
 function closeDiffOptionsMenu() {
   if (activeDiffMenuCleanup) {
@@ -33,11 +36,43 @@ function toggleDiffWrapLines() {
   syncDiffWrapUI();
 }
 
+function syncDiffSplitUI() {
+  if (typeof document === 'undefined') return;
+  const bodies = [el && el.changesDiffBody, el && el.historyDiffBody, el && el.stashDiffBody];
+  bodies.forEach((b) => {
+    if (b && b.classList) b.classList.toggle('git-diff-split', diffSplitView);
+  });
+  document.querySelectorAll('.git-diff-split-btn').forEach((btn) => {
+    btn.classList.toggle('active', diffSplitView);
+    btn.setAttribute('aria-pressed', diffSplitView ? 'true' : 'false');
+  });
+}
+
+function toggleDiffSplitView() {
+  diffSplitView = !diffSplitView;
+  syncDiffSplitUI();
+  const unifiedTargets = [el && el.changesDiffBody, el && el.stashDiffBody];
+  unifiedTargets.forEach((container) => {
+    if (!container) return;
+    const diffText = renderedUnifiedDiffs.get(container);
+    if (typeof diffText === 'string' && container.dataset.diffRendered === '1') {
+      renderUnifiedDiff(container, diffText);
+    }
+  });
+  if (typeof activeHistorySplitRerender === 'function') {
+    activeHistorySplitRerender();
+  }
+}
+
 if (typeof document !== 'undefined') {
   const changesWrapBtn = document.getElementById('gitChangesWrapBtn');
   if (changesWrapBtn) changesWrapBtn.onclick = toggleDiffWrapLines;
   const stashWrapBtn = document.getElementById('gitStashWrapBtn');
   if (stashWrapBtn) stashWrapBtn.onclick = toggleDiffWrapLines;
+  const changesSplitBtn = document.getElementById('gitChangesSplitBtn');
+  if (changesSplitBtn) changesSplitBtn.onclick = toggleDiffSplitView;
+  const stashSplitBtn = document.getElementById('gitStashSplitBtn');
+  if (stashSplitBtn) stashSplitBtn.onclick = toggleDiffSplitView;
 }
 
 // ---- Git Studio Rendering & Logic ----
@@ -158,7 +193,248 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
 }
 
+function parseSplitDiffRows(lines) {
+  const rows = [];
+  let oldLine = 0;
+  let newLine = 0;
+  let inHunk = false;
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (
+      line.startsWith('diff ') ||
+      line.startsWith('index ') ||
+      line.startsWith('--- ') ||
+      line.startsWith('+++ ') ||
+      line.startsWith('new file mode ') ||
+      line.startsWith('deleted file mode ') ||
+      line.startsWith('old mode ') ||
+      line.startsWith('new mode ') ||
+      line.startsWith('rename from ') ||
+      line.startsWith('rename to ') ||
+      line.startsWith('copy from ') ||
+      line.startsWith('copy to ') ||
+      line.startsWith('similarity index ') ||
+      line.startsWith('dissimilarity index ') ||
+      line.startsWith('Binary files ') ||
+      line.startsWith('GIT binary patch')
+    ) {
+      if (line.startsWith('diff ')) inHunk = false;
+      rows.push({ type: 'meta', text: line });
+      i++;
+      continue;
+    }
+
+    if (line.startsWith('@@')) {
+      inHunk = true;
+      const match = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (match) {
+        oldLine = parseInt(match[1], 10);
+        newLine = parseInt(match[2], 10);
+      }
+      rows.push({ type: 'hunk', text: line });
+      i++;
+      continue;
+    }
+
+    if (!inHunk) {
+      if (line === '' && i === lines.length - 1) {
+        i++;
+        continue;
+      }
+      rows.push({ type: 'meta', text: line });
+      i++;
+      continue;
+    }
+
+    if (line.startsWith('\\')) {
+      rows.push({ type: 'meta', text: line });
+      i++;
+      continue;
+    }
+
+    if (line.startsWith('-') || line.startsWith('+')) {
+      const delLines = [];
+      const addLines = [];
+      while (i < lines.length && lines[i].startsWith('-')) {
+        delLines.push({ num: oldLine++, text: lines[i].slice(1) });
+        i++;
+      }
+      while (i < lines.length && lines[i].startsWith('+')) {
+        addLines.push({ num: newLine++, text: lines[i].slice(1) });
+        i++;
+      }
+      const pairCount = Math.max(delLines.length, addLines.length);
+      for (let k = 0; k < pairCount; k++) {
+        rows.push({
+          type: 'change',
+          left: delLines[k] ? { num: delLines[k].num, text: delLines[k].text, kind: 'del' } : null,
+          right: addLines[k] ? { num: addLines[k].num, text: addLines[k].text, kind: 'add' } : null,
+        });
+      }
+      continue;
+    }
+
+    if (line === '' && i === lines.length - 1) {
+      i++;
+      continue;
+    }
+
+    const text = line.startsWith(' ') ? line.slice(1) : line;
+    rows.push({
+      type: 'context',
+      left: { num: oldLine++, text, kind: 'ctx' },
+      right: { num: newLine++, text, kind: 'ctx' },
+    });
+    i++;
+  }
+
+  return rows;
+}
+
+function buildSplitDiffFragment(rows, start = 0, end = rows.length) {
+  const frag = document.createDocumentFragment();
+  const limit = Math.min(end, rows.length);
+  for (let i = start; i < limit; i++) {
+    const row = rows[i];
+    if (row.type === 'meta' || row.type === 'hunk') {
+      const div = document.createElement('div');
+      div.className = 'git-diff-split-full ' + (row.type === 'hunk' ? 'git-diff-hunk' : 'git-diff-meta');
+      div.textContent = row.text || ' ';
+      frag.appendChild(div);
+      continue;
+    }
+
+    const rowEl = document.createElement('div');
+    rowEl.className = 'git-diff-split-row';
+
+    const makeSide = (cell, sideName) => {
+      const side = document.createElement('div');
+      let cls = 'git-diff-split-cell git-diff-split-' + sideName;
+      if (!cell) {
+        cls += ' git-diff-split-empty';
+      } else if (cell.kind === 'del') {
+        cls += ' git-diff-del';
+      } else if (cell.kind === 'add') {
+        cls += ' git-diff-add';
+      }
+      side.className = cls;
+
+      const numEl = document.createElement('span');
+      numEl.className = 'git-diff-split-num';
+      numEl.textContent = cell && cell.num ? String(cell.num) : '';
+
+      const codeEl = document.createElement('span');
+      codeEl.className = 'git-diff-split-code';
+      codeEl.textContent = cell ? (cell.text || ' ') : ' ';
+
+      side.appendChild(numEl);
+      side.appendChild(codeEl);
+      return side;
+    };
+
+    rowEl.appendChild(makeSide(row.left, 'left'));
+    rowEl.appendChild(makeSide(row.right, 'right'));
+    frag.appendChild(rowEl);
+  }
+  return frag;
+}
+
+function renderSplitDiffChunked(container, lines, shouldContinue) {
+  const rows = parseSplitDiffRows(lines);
+  const total = rows.length;
+  let rendered = Math.min(total, MAX_INITIAL_DIFF_LINES);
+  const table = document.createElement('div');
+  table.className = 'git-diff-split-table';
+  table.appendChild(buildSplitDiffFragment(rows, 0, rendered));
+  container.appendChild(table);
+
+  if (rendered >= total) return;
+
+  const bar = document.createElement('div');
+  bar.className = 'git-diff-more-bar';
+
+  const info = document.createElement('span');
+  info.className = 'git-diff-more-info';
+
+  const actions = document.createElement('div');
+  actions.className = 'git-diff-more-actions';
+
+  const nextBtn = document.createElement('button');
+  nextBtn.type = 'button';
+  nextBtn.className = 'git-btn git-btn-sm';
+
+  const allBtn = document.createElement('button');
+  allBtn.type = 'button';
+  allBtn.className = 'git-btn git-btn-sm';
+  allBtn.textContent = 'Show all';
+
+  let streaming = false;
+
+  const updateBar = () => {
+    const remaining = total - rendered;
+    if (remaining <= 0) {
+      bar.remove();
+      return;
+    }
+    const nextChunk = Math.min(MAX_INITIAL_DIFF_LINES, remaining);
+    info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' rows';
+    nextBtn.textContent = 'Show next ' + nextChunk.toLocaleString() + ' rows';
+  };
+
+  nextBtn.onclick = () => {
+    if (streaming) return;
+    const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
+    table.appendChild(buildSplitDiffFragment(rows, rendered, nextEnd));
+    rendered = nextEnd;
+    updateBar();
+  };
+
+  allBtn.onclick = () => {
+    if (streaming) return;
+    streaming = true;
+    nextBtn.disabled = true;
+    allBtn.disabled = true;
+    allBtn.textContent = 'Loading…';
+
+    const pump = () => {
+      if (!bar.isConnected || (shouldContinue && !shouldContinue())) return;
+      const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
+      table.appendChild(buildSplitDiffFragment(rows, rendered, nextEnd));
+      rendered = nextEnd;
+      if (rendered >= total) {
+        bar.remove();
+      } else {
+        info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' rows…';
+        requestAnimationFrame(pump);
+      }
+    };
+    requestAnimationFrame(pump);
+  };
+
+  actions.appendChild(nextBtn);
+  actions.appendChild(allBtn);
+  bar.appendChild(info);
+  bar.appendChild(actions);
+  updateBar();
+  container.appendChild(bar);
+}
+
+function renderDiffContentChunked(container, lines, shouldContinue) {
+  if (diffSplitView) {
+    renderSplitDiffChunked(container, lines, shouldContinue);
+  } else {
+    renderDiffLinesChunked(container, lines, shouldContinue);
+  }
+}
+
 function renderMediaPreview(container, preview, filePath) {
+  if (container && container.dataset) {
+    delete container.dataset.diffRendered;
+  }
+  renderedUnifiedDiffs.delete(container);
   container.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'media-preview-wrap';
@@ -211,13 +487,18 @@ function renderMediaPreview(container, preview, filePath) {
 function renderUnifiedDiff(container, diffText) {
   if (container && container.classList) {
     container.classList.toggle('wrap-lines', diffWrapLines);
+    container.classList.toggle('git-diff-split', diffSplitView);
   }
   if (!diffText || !/\S/.test(diffText)) {
+    if (container && container.dataset) delete container.dataset.diffRendered;
+    renderedUnifiedDiffs.delete(container);
     container.innerHTML = '<div class="git-empty">No diff output to display.</div>';
     return;
   }
+  if (container && container.dataset) container.dataset.diffRendered = '1';
+  renderedUnifiedDiffs.set(container, diffText);
   container.innerHTML = '';
-  renderDiffLinesChunked(container, diffText.split('\n'));
+  renderDiffContentChunked(container, diffText.split('\n'));
 }
 
 function stripDiffPathPrefix(rawPath) {
@@ -638,8 +919,10 @@ function buildCommitDetailCard(preambleLines, files) {
 
 function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
   closeDiffOptionsMenu();
+  activeHistorySplitRerender = null;
   if (bodyEl && bodyEl.classList) {
     bodyEl.classList.toggle('wrap-lines', diffWrapLines);
+    bodyEl.classList.toggle('git-diff-split', diffSplitView);
   }
   headEl.innerHTML = '';
   const titleSpan = document.createElement('span');
@@ -674,6 +957,15 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
   countSpan.className = 'git-diff-file-count';
   countSpan.textContent = files.length + (files.length === 1 ? ' file' : ' files');
   actionsWrap.appendChild(countSpan);
+
+  const splitBtn = document.createElement('button');
+  splitBtn.type = 'button';
+  splitBtn.className = 'git-btn git-btn-sm git-diff-split-btn' + (diffSplitView ? ' active' : '');
+  splitBtn.textContent = 'Split';
+  splitBtn.title = 'Toggle split (side-by-side) diff view';
+  splitBtn.setAttribute('aria-pressed', diffSplitView ? 'true' : 'false');
+  splitBtn.onclick = toggleDiffSplitView;
+  actionsWrap.appendChild(splitBtn);
 
   const wrapBtn = document.createElement('button');
   wrapBtn.type = 'button';
@@ -721,16 +1013,19 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ghd-dropdown-item';
-      const active = opt.key === 'wrapLines' ? diffWrapLines : bodyEl.dataset[opt.key] === '1';
+      const active = opt.key === 'wrapLines'
+        ? diffWrapLines
+        : opt.key === 'splitDiff'
+          ? diffSplitView
+          : bodyEl.dataset[opt.key] === '1';
       btn.textContent = (active ? '✓ ' : '  ') + opt.label;
       btn.onclick = () => {
         if (opt.key === 'wrapLines') {
           toggleDiffWrapLines();
+        } else if (opt.key === 'splitDiff') {
+          toggleDiffSplitView();
         } else {
           bodyEl.dataset[opt.key] = active ? '0' : '1';
-          if (opt.key === 'splitDiff') {
-            bodyEl.classList.toggle('git-diff-split', !active);
-          }
         }
         closeDiffOptionsMenu();
       };
@@ -771,13 +1066,27 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
     card.toggleBtn.title = expanded ? 'Collapse file diff' : 'Expand file diff';
     if (expanded && !card.rendered) {
       const token = card.renderToken;
-      renderDiffLinesChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token);
+      renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token);
       card.rendered = true;
     } else if (!expanded && card.rendered && card.lines.length > COLLAPSE_FREE_THRESHOLD) {
       card.bodyEl.textContent = '';
       card.rendered = false;
     }
   }
+
+  activeHistorySplitRerender = () => {
+    if (!filesWrap.isConnected) return;
+    cards.forEach((card) => {
+      card.renderToken += 1;
+      card.bodyEl.textContent = '';
+      card.rendered = false;
+      if (card.expanded) {
+        const token = card.renderToken;
+        renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token);
+        card.rendered = true;
+      }
+    });
+  };
 
   function updateExpandAllButton() {
     const allExpanded = cards.length > 0 && cards.every((c) => c.expanded);
@@ -916,4 +1225,4 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
   bodyEl.appendChild(filesWrap);
 }
 
-export { renderHistoryCommitDiff, renderUnifiedDiff, getMediaCategory, renderMediaPreview };
+export { renderHistoryCommitDiff, renderUnifiedDiff, getMediaCategory, renderMediaPreview, parseSplitDiffRows };
