@@ -212,3 +212,56 @@ test('renderPrBody renders markdown headings, lists, code, links, images, and es
   assert.match(html, /<pre class="pr-md-pre"><code>const x = 1 &lt; 2;<\/code><\/pre>/);
   assert.match(html, /<img class="pr-md-img" src="https:\/\/example\.com\/a\.png" alt="shot" loading="lazy" \/>/);
 });
+
+const syntaxFns = [
+  'escapeHtml',
+  'SYNTAX_EXT_MAP', 'SYNTAX_FILENAME_MAP', 'SYNTAX_LANG_KEYWORDS',
+  'SYNTAX_HASH_COMMENT_LANGS', 'SYNTAX_DASH_COMMENT_LANGS',
+  'detectLanguage', 'extractDiffHeaderPath', 'pushToken',
+  'tokenizeMarkupLine', 'tokenizeJsonLine', 'tokenizeCssLine',
+  'tokenizeKeyValueLine', 'tokenizeMarkdownLine', 'tokenizeCodeLine', 'highlightCodeLine',
+];
+
+test('detectLanguage and extractDiffHeaderPath identify languages across extensions and filenames', () => {
+  const c = load(syntaxFns);
+  assert.equal(c.detectLanguage('src/main.rs'), 'rust');
+  assert.equal(c.detectLanguage('frontend/js/diff.js'), 'javascript');
+  assert.equal(c.detectLanguage('app/page.tsx'), 'typescript');
+  assert.equal(c.detectLanguage('scripts/deploy.py'), 'python');
+  assert.equal(c.detectLanguage('Dockerfile'), 'dockerfile');
+  assert.equal(c.detectLanguage('unknown.xyz'), 'generic');
+  assert.equal(c.extractDiffHeaderPath('diff --git a/src/lib.rs b/src/lib.rs'), 'src/lib.rs');
+  assert.equal(c.extractDiffHeaderPath('+++ b/frontend/styles.css'), 'frontend/styles.css');
+  assert.equal(c.extractDiffHeaderPath('+++ /dev/null'), null);
+});
+
+test('highlightCodeLine highlights tokens across languages and escapes HTML safely', () => {
+  const c = load(syntaxFns);
+
+  const rs = c.highlightCodeLine('pub fn main() { println!("hi"); // note', 'rust');
+  assert.match(rs, /<span class="syn-keyword">pub<\/span>/);
+  assert.match(rs, /<span class="syn-function">main<\/span>/);
+  assert.match(rs, /<span class="syn-macro">println!<\/span>/);
+  assert.match(rs, /<span class="syn-string">&quot;hi&quot;<\/span>/);
+  assert.match(rs, /<span class="syn-comment">\/\/ note<\/span>/);
+
+  const py = c.highlightCodeLine('def greet(name): # comment', 'python');
+  assert.match(py, /<span class="syn-keyword">def<\/span>/);
+  assert.match(py, /<span class="syn-function">greet<\/span>/);
+  assert.match(py, /<span class="syn-comment"># comment<\/span>/);
+
+  const html = c.highlightCodeLine('<div class="box">x < y</div>', 'html');
+  assert.match(html, /<span class="syn-tag">div<\/span>/);
+  assert.match(html, /<span class="syn-attr">class<\/span>/);
+  assert.match(html, /<span class="syn-string">&quot;box&quot;<\/span>/);
+  assert.match(html, /x &lt; y/);
+
+  const json = c.highlightCodeLine('  "count": 42, // ok', 'json');
+  assert.match(json, /<span class="syn-property">&quot;count&quot;<\/span>/);
+  assert.match(json, /<span class="syn-number">42<\/span>/);
+
+  const generic = c.highlightCodeLine('if (x == 10) return "ok";', 'generic');
+  assert.match(generic, /<span class="syn-keyword">if<\/span>/);
+  assert.match(generic, /<span class="syn-number">10<\/span>/);
+  assert.match(generic, /<span class="syn-string">&quot;ok&quot;<\/span>/);
+});

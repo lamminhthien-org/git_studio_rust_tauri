@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 
 const ORDER = [
-  'utils', 'state', 'dom', 'theme', 'rail', 'repository', 'accounts', 'clone', 'diff', 'changes',
+  'utils', 'syntax', 'state', 'dom', 'theme', 'rail', 'repository', 'accounts', 'clone', 'diff', 'changes',
   'branches-commits', 'history-actions', 'cherry-pick', 'conflicts', 'stashes-sync', 'events',
   'pull-requests', 'ci', 'main',
 ];

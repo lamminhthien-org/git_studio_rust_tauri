@@ -1771,6 +1771,54 @@ html, body {
 .git-diff-del { background: var(--diff-del-bg); color: var(--diff-del-fg); }
 .git-diff-hunk { background: var(--diff-hunk-bg); color: var(--diff-hunk-fg); padding-top: 3px; padding-bottom: 3px; }
 .git-diff-meta { color: var(--diff-meta-fg); }
+.git-diff-prefix { user-select: none; opacity: 0.7; }
+
+/* Syntax highlighting tokens (GitHub Dark / Light Primer palette) */
+:root {
+  --syn-comment: #8b949e;
+  --syn-keyword: #ff7b72;
+  --syn-string: #a5d6ff;
+  --syn-number: #79c0ff;
+  --syn-type: #ffa657;
+  --syn-function: #d2a8ff;
+  --syn-property: #79c0ff;
+  --syn-tag: #7ee787;
+  --syn-attr: #79c0ff;
+  --syn-variable: #ffa657;
+  --syn-macro: #d2a8ff;
+  --syn-operator: #ff7b72;
+  --syn-punctuation: #c9d1d9;
+}
+[data-theme="light"],
+[data-theme="light-high-contrast"],
+[data-theme="light-colorblind"] {
+  --syn-comment: #6e7781;
+  --syn-keyword: #cf222e;
+  --syn-string: #0a3069;
+  --syn-number: #0550ae;
+  --syn-type: #953800;
+  --syn-function: #8250df;
+  --syn-property: #0550ae;
+  --syn-tag: #116329;
+  --syn-attr: #0550ae;
+  --syn-variable: #953800;
+  --syn-macro: #8250df;
+  --syn-operator: #cf222e;
+  --syn-punctuation: #24292f;
+}
+.syn-comment { color: var(--syn-comment); font-style: italic; }
+.syn-keyword { color: var(--syn-keyword); }
+.syn-string { color: var(--syn-string); }
+.syn-number { color: var(--syn-number); }
+.syn-type { color: var(--syn-type); }
+.syn-function { color: var(--syn-function); }
+.syn-property { color: var(--syn-property); }
+.syn-tag { color: var(--syn-tag); }
+.syn-attr { color: var(--syn-attr); }
+.syn-variable { color: var(--syn-variable); }
+.syn-macro { color: var(--syn-macro); }
+.syn-operator { color: var(--syn-operator); }
+.syn-punctuation { color: var(--syn-punctuation); }
 
 /* Split (side-by-side) diff view */
 .git-diff-split-table {
