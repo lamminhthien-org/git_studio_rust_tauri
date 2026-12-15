@@ -918,6 +918,7 @@ async fn open_external(app: String, repo_path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || match app.as_str() {
         "vscode" => external::open_in_vscode(&repo_path),
         "vsrustium" => external::open_in_vsrustium(&repo_path),
+        "rscode" => external::open_in_editor(&repo_path, Some("rscode"), "RSCode"),
         "cursor" => external::open_in_editor(&repo_path, Some("cursor"), "Cursor"),
         "antigravity" => external::open_in_editor(&repo_path, Some("antigravity"), "Antigravity"),
         "zed" => external::open_in_editor(&repo_path, Some("zed"), "Zed"),

@@ -9,6 +9,7 @@ const SETTINGS_STORAGE_KEY = 'git-studio-settings';
 export const EDITOR_APP_MAP = {
   'Visual Studio Code': { app: 'vscode', label: 'VS Code' },
   VSRustium: { app: 'vsrustium', label: 'VSRustium' },
+  RSCode: { app: 'rscode', label: 'RSCode' },
   Cursor: { app: 'cursor', label: 'Cursor' },
   Antigravity: { app: 'antigravity', label: 'Antigravity' },
   Zed: { app: 'zed', label: 'Zed' },
@@ -163,6 +164,7 @@ function ensureModalMounted() {
                 <select id="setExternalEditor" class="settings-select">
                   <option value="Visual Studio Code">Visual Studio Code</option>
                   <option value="VSRustium">VSRustium</option>
+                  <option value="RSCode">RSCode</option>
                   <option value="Cursor">Cursor</option>
                   <option value="Antigravity">Antigravity</option>
                   <option value="Zed">Zed</option>
