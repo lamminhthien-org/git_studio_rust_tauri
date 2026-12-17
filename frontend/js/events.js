@@ -1011,12 +1011,44 @@ el.commitsList.addEventListener('scroll', closeCommitContextMenu);
 
 // Theme modal events
 el.openThemeModalBtn.onclick = openThemeModal;
+const openShortcutsHelpBtn = document.getElementById('openShortcutsHelpBtn');
+if (openShortcutsHelpBtn) {
+  openShortcutsHelpBtn.onclick = () => {
+    if (typeof window.handleMenuAction === 'function') {
+      window.handleMenuAction('show-keyboard-shortcuts');
+    }
+  };
+}
 el.themeModalCloseBtn.onclick = closeThemeModal;
 el.themeDoneBtn.onclick = closeThemeModal;
 el.themeModal.onclick = (e) => { if (e.target === el.themeModal) closeThemeModal(); };
 
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    if (!e.shiftKey && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
+      const target = e.target;
+      const inCommitBox = Boolean(
+        target === el.commitSummary ||
+        target === el.commitDesc ||
+        (coAuthorsInput && target === coAuthorsInput)
+      );
+      const anyModalOpen = Boolean(
+        document.querySelector('.modal-backdrop.open, .ghd-modal-backdrop.open, .settings-modal-backdrop.open, #keyboardShortcutsModal.open')
+      );
+      const changesTabActive = Boolean(
+        document.querySelector('[data-git-tab="changes"].active')
+      );
+      const inOtherInput = Boolean(
+        !inCommitBox &&
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
+      );
+      if ((inCommitBox || (changesTabActive && !inOtherInput)) && !anyModalOpen && el.commitBtn && !el.commitBtn.disabled) {
+        e.preventDefault();
+        el.commitBtn.click();
+        return;
+      }
+    }
     if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
       e.preventDefault();
       zoomIn();
@@ -1035,6 +1067,11 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (e.key === 'Escape') {
+    const shortcutsModal = document.getElementById('keyboardShortcutsModal');
+    if (shortcutsModal && shortcutsModal.classList.contains('open')) {
+      shortcutsModal.classList.remove('open');
+      return;
+    }
     if (prUI.modal.classList.contains('open')) closePrModal();
     else if (el.commitContextMenu.classList.contains('open')) closeCommitContextMenu();
     else if (el.renameBranchModal.classList.contains('open')) closeRenameBranchModal();

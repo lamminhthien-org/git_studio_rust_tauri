@@ -297,6 +297,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&MenuItemBuilder::with_id("show-user-guides", "Show User Guides").build(app)?)
         .item(
             &MenuItemBuilder::with_id("show-keyboard-shortcuts", "Show Keyboard Shortcuts")
+                .accelerator("CmdOrCtrl+/")
                 .build(app)?,
         )
         .item(

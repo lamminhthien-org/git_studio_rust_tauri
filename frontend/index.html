@@ -30,6 +30,9 @@
           <span class="rail-brand-title">Git Studio</span>
         </div>
         <div class="rail-header-actions">
+          <button id="openShortcutsHelpBtn" class="git-btn git-btn-ghost git-btn-icon" type="button" title="Keyboard Shortcuts (⌘/)" aria-label="Keyboard Shortcuts">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+          </button>
           <button id="openThemeModalBtn" class="git-btn git-btn-ghost git-btn-icon" title="Change Theme (GitHub Color Schemes)" aria-label="Change Theme">
             <span id="themeBtnIcon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></span>
           </button>
@@ -281,8 +284,8 @@
                 <div id="gitCoAuthorsPopover" class="ghd-dropdown-menu git-coauthors-popover" style="display:none"></div>
               </div>
               <div style="display:flex;gap:6px">
-                <button id="gitCommitBtn" class="git-btn git-btn-success" style="flex:1;justify-content:center"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Commit</button>
-                <button id="gitPublishBtn" class="git-btn git-btn-primary" style="flex:1;justify-content:center"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg> Push</button>
+                <button id="gitCommitBtn" class="git-btn git-btn-success" style="flex:1;justify-content:center" title="Commit changes (⌘↩)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Commit</button>
+                <button id="gitPublishBtn" class="git-btn git-btn-primary" style="flex:1;justify-content:center" title="Push commits to origin (⌘P)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg> Push</button>
                 <button id="gitForcePushBtn" class="git-btn git-btn-danger" title="Force push current branch (git push --force)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Force</button>
               </div>
               <button id="gitChangesStashAllBtn" class="git-btn" style="width:100%;justify-content:center" title="Stash all current changes including untracked files (git stash push -u)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg> Stash All Changes</button>
