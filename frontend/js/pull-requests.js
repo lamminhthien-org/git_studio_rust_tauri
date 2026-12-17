@@ -5,6 +5,7 @@ import { refreshAllGit } from './stashes-sync.js';
 import { pollBranchCi } from './ci.js';
 import { isFeatureEnabled } from './feature-flags.js';
 import { isPrTabActive, openPrTab } from './tabs.js';
+import { detectLanguage, highlightCodeLine } from './syntax.js';
 
 // ---- Pull Requests ----
 const prUI = {
@@ -99,6 +100,7 @@ function schedulePrChecksPoll(seq) {
 }
 
 function closePrModal() {
+  closePrFindBar();
   prDetailSeq += 1;
   prListSeq += 1;
   prStopPolling();
@@ -137,7 +139,7 @@ function openCreatePrModal() {
   openCreatePrView();
 }
 
-function openCreatePrView() {
+async function openCreatePrView() {
   prDetailSeq += 1;
   prStopPolling();
   prState.number = null;
@@ -149,8 +151,33 @@ function openCreatePrView() {
   prUI.listView.style.display = 'none';
   prUI.detailView.style.display = 'none';
   prUI.createView.style.display = '';
-  const branches = Array.isArray(gitState.branches) ? gitState.branches : [];
-  const headDefault = gitState.currentBranch || '';
+  const active = getActiveRepo();
+  const repoPath = gitState.repoRoot || (active && active.path);
+  let gb = gitState.branches;
+  if (repoPath) {
+    try {
+      const fresh = await invoke('git_branches', { repoPath });
+      if (fresh) {
+        gb = fresh;
+        gitState.branches = fresh;
+      }
+    } catch (_) {
+      // Fall back to cached gitState.branches
+    }
+  }
+  if (prUI.createView.style.display === 'none') return;
+  let branches = [];
+  if (Array.isArray(gb)) {
+    branches = gb.map((b) => (typeof b === 'string' ? b : b.name)).filter(Boolean);
+  } else if (gb) {
+    const names = (gb.local || []).map((b) => b.name).filter(Boolean);
+    (gb.remote || []).forEach((b) => {
+      const n = String(b.name).replace(/^[^/]+\//, '');
+      if (n && n !== 'HEAD' && !names.includes(n)) names.push(n);
+    });
+    branches = names;
+  }
+  const headDefault = (gb && gb.current) || gitState.currentBranch || (gitState.status && gitState.status.branch) || branches[0] || '';
   const baseDefault = branches.includes('main') ? 'main' : (branches.includes('master') ? 'master' : (branches[0] || 'main'));
   const buildBranchOptions = (selected) => {
     const list = [...branches];
@@ -217,6 +244,7 @@ function openCreatePrView() {
 }
 
 function showPrList() {
+  closePrFindBar();
   prDetailSeq += 1;
   prStopPolling();
   prState.number = null;
@@ -498,11 +526,20 @@ function renderPrBody(text) {
   return out.join('');
 }
 
-function renderPrHunk(hunk) {
+function renderPrHunk(hunk, filename) {
   if (!hunk) return '';
+  const lang = detectLanguage(filename);
   const lines = hunk.split('\n').slice(-6).map((l) => {
-    const cls = l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '';
-    return '<span class="' + cls + '">' + escapeHtml(l) + '</span>';
+    if (l.startsWith('+')) {
+      return '<span class="add"><span class="git-diff-prefix">+</span>' + highlightCodeLine(l.slice(1), lang) + '</span>';
+    }
+    if (l.startsWith('-')) {
+      return '<span class="del"><span class="git-diff-prefix">-</span>' + highlightCodeLine(l.slice(1), lang) + '</span>';
+    }
+    if (l.startsWith(' ')) {
+      return '<span><span class="git-diff-prefix"> </span>' + highlightCodeLine(l.slice(1), lang) + '</span>';
+    }
+    return '<span>' + escapeHtml(l) + '</span>';
   });
   return '<pre class="pr-hunk">' + lines.join('\n') + '</pre>';
 }
@@ -522,7 +559,7 @@ function renderPrComment(c) {
   const link = c.htmlUrl ? '<a style="margin-left:auto;cursor:pointer;color:var(--accent-fg)" data-open-url="' + escapeHtml(c.htmlUrl) + '">↗</a>' : '';
   const body = renderPrBody(c.body);
   return '<div class="pr-card"><div class="pr-card-head">' + head + link + '</div>' +
-    (c.kind === 'inline' ? renderPrHunk(c.diffHunk) : '') +
+    (c.kind === 'inline' ? renderPrHunk(c.diffHunk, c.path) : '') +
     (body ? '<div class="pr-card-body">' + body + '</div>' : '') + '</div>';
 }
 
@@ -596,10 +633,11 @@ function renderPrChecks() {
         (open ? '<div class="pr-check-detail">' + (body ? escapeHtml(body) + '\n\n' : '') +
           (c.url ? '<a data-open-url="' + escapeHtml(c.url) + '">View details on GitHub ↗</a>' : '') + '</div>' : '');
     }).join('')).join('');
+  const checksUrl = prState.detail && prState.detail.htmlUrl ? prState.detail.htmlUrl + '/checks' : '';
   return '<div><div class="pr-checks-head"><div class="pr-donut" style="' + prDonutStyle(checks) + '"></div>' +
     '<div style="flex:1"><div class="pr-checks-title ' + checks.overall + '">' + escapeHtml(titles[checks.overall] || 'Checks') + '</div>' +
     '<div class="pr-checks-sub">' + escapeHtml(prChecksCounts(checks)) + '</div></div>' +
-    '<button class="ghd-btn" data-pr-act="rerun">↻ Re-run Checks</button></div>' +
+    (checksUrl ? '<button class="ghd-btn" data-open-url="' + escapeHtml(checksUrl) + '">Open on GitHub ↗</button>' : '') + '</div>' +
     '<div class="pr-checks-box">' + rows + '</div></div>';
 }
 
@@ -638,9 +676,10 @@ function renderPrMergeBox(d) {
     '<div id="prMergeError" class="pr-error" style="display:none"></div></div>';
 }
 
-function renderPrPatchRows(patch) {
+function renderPrPatchRows(patch, filename) {
   let oldLine = 0;
   let newLine = 0;
+  const lang = detectLanguage(filename);
   return '<table class="pr-diff-table"><tbody>' + patch.split('\n').map((line) => {
     if (line.startsWith('@@')) {
       const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
@@ -652,15 +691,18 @@ function renderPrPatchRows(patch) {
     }
     if (line.startsWith('+')) {
       const n = newLine++;
-      return '<tr class="pr-diff-row add"><td class="pr-diff-ln"></td><td class="pr-diff-ln">' + n + '</td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+      return '<tr class="pr-diff-row add"><td class="pr-diff-ln"></td><td class="pr-diff-ln">' + n + '</td><td class="pr-diff-code"><span class="git-diff-prefix">+</span>' + highlightCodeLine(line.slice(1), lang) + '</td></tr>';
     }
     if (line.startsWith('-')) {
       const o = oldLine++;
-      return '<tr class="pr-diff-row del"><td class="pr-diff-ln">' + o + '</td><td class="pr-diff-ln"></td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+      return '<tr class="pr-diff-row del"><td class="pr-diff-ln">' + o + '</td><td class="pr-diff-ln"></td><td class="pr-diff-code"><span class="git-diff-prefix">-</span>' + highlightCodeLine(line.slice(1), lang) + '</td></tr>';
     }
     const o = oldLine++;
     const n = newLine++;
-    return '<tr class="pr-diff-row ctx"><td class="pr-diff-ln">' + o + '</td><td class="pr-diff-ln">' + n + '</td><td class="pr-diff-code">' + escapeHtml(line) + '</td></tr>';
+    const codeHtml = line.startsWith(' ')
+      ? '<span class="git-diff-prefix"> </span>' + highlightCodeLine(line.slice(1), lang)
+      : highlightCodeLine(line, lang);
+    return '<tr class="pr-diff-row ctx"><td class="pr-diff-ln">' + o + '</td><td class="pr-diff-ln">' + n + '</td><td class="pr-diff-code">' + codeHtml + '</td></tr>';
   }).join('') + '</tbody></table>';
 }
 
@@ -726,7 +768,7 @@ function renderPrFiles() {
     const status = escapeHtml(f.status || 'modified');
     const bodyHtml = collapsed ? '' : (
       f.patch
-        ? '<div class="pr-file-diff-wrap">' + renderPrPatchRows(f.patch) + '</div>'
+        ? '<div class="pr-file-diff-wrap">' + renderPrPatchRows(f.patch, f.filename) + '</div>'
         : '<div class="pr-file-no-diff">Binary file or diff too large to display.</div>'
     );
     return '<div class="pr-file-card" data-pr-file-card="' + escapeHtml(f.filename) + '">' +
@@ -748,18 +790,6 @@ function renderPrFiles() {
     '<div class="pr-files-layout">' + treeHtml + '<div class="pr-files-main">' + (cardsHtml || '<div class="pr-empty">No matching files</div>') + '</div></div>';
 }
 
-function renderPrReviewBox(d) {
-  if (!d || d.state !== 'open') return '';
-  return '<div class="pr-review-box">' +
-    '<div class="pr-review-head"><strong>Review changes</strong></div>' +
-    '<textarea id="prReviewBody" rows="2" placeholder="Leave a review comment (optional for approve, required for request changes)"></textarea>' +
-    '<div id="prReviewError" class="pr-error" style="display:none;font-size:12.5px"></div>' +
-    '<div class="pr-review-actions">' +
-    '<button class="ghd-btn ghd-btn-primary" data-pr-act="approve">Approve</button>' +
-    '<button class="ghd-btn ghd-btn-danger" data-pr-act="request-changes">Request changes</button>' +
-    '</div></div>';
-}
-
 function renderPrDetail() {
   const d = prState.detail;
   if (!d) return;
@@ -768,8 +798,6 @@ function renderPrDetail() {
   const comments = prState.comments;
   const commentCount = Array.isArray(comments) ? comments.length : 0;
   const checks = prChecksSummary();
-  const prevText = document.getElementById('prNewComment') ? document.getElementById('prNewComment').value : '';
-  const prevReviewText = document.getElementById('prReviewBody') ? document.getElementById('prReviewBody').value : '';
   let tabBody;
   if (prState.tab === 'checks') {
     tabBody = renderPrChecks();
@@ -782,8 +810,7 @@ function renderPrDetail() {
       (!comments ? '<div class="pr-empty">Loading comments…</div>'
         : comments.error ? '<div class="pr-empty pr-error">' + escapeHtml(comments.error) + '</div>'
         : comments.map(renderPrComment).join('')) +
-      '<div class="pr-comment-box"><textarea id="prNewComment" rows="3" placeholder="Leave a comment"></textarea>' +
-      '<button class="ghd-btn ghd-btn-primary" data-pr-act="comment">Comment</button></div>';
+      (d.htmlUrl ? '<div class="pr-comment-box"><button class="ghd-btn" data-open-url="' + escapeHtml(d.htmlUrl) + '">Comment or review on GitHub ↗</button></div>' : '');
   }
   const labels = (d.labels || []).map((l) => '<span class="pr-label">' + escapeHtml(l.name) + '</span>').join('');
   prUI.detailView.innerHTML =
@@ -793,16 +820,14 @@ function renderPrDetail() {
     ' from <code>' + escapeHtml(d.headRef) + '</code> into <code>' + escapeHtml(d.baseRef) + '</code></span>' +
     '<span>+' + d.additions + ' −' + d.deletions + ' · ' + d.changedFiles + ' files</span>' + labels + '</div></div>' +
     renderPrMergeBox(d) +
-    renderPrReviewBox(d) +
     '<div class="pr-tabs"><button data-pr-tab="conversation" class="' + (prState.tab === 'conversation' ? 'active' : '') + '">Conversation' + (commentCount ? ' (' + commentCount + ')' : '') + '</button>' +
     '<button data-pr-tab="files" class="' + (prState.tab === 'files' ? 'active' : '') + '">Files changed (' + (d.changedFiles || 0) + ')</button>' +
     '<button data-pr-tab="checks" class="' + (prState.tab === 'checks' ? 'active' : '') + '"><span class="pr-st-' + checks.state + '">' + prCheckIcon(checks.state) + '</span> Checks</button></div>' +
     tabBody;
-  const newComment = document.getElementById('prNewComment');
-  if (newComment && prevText) newComment.value = prevText;
-  const reviewBody = document.getElementById('prReviewBody');
-  if (reviewBody && prevReviewText) reviewBody.value = prevReviewText;
   prUI.webBtn.dataset.url = d.htmlUrl || '';
+  if (prFindState.open && prFindState.query) {
+    applyPrFind(prFindState.query, { preserveIndex: true, scroll: false });
+  }
 }
 
 function prRunAction(btn) {
@@ -820,44 +845,9 @@ async function prRunActionInner(btn) {
       await invoke('pr_set_state', prArgs({ number: d.number, state: act === 'close' ? 'closed' : 'open' }));
       showToast((act === 'close' ? 'Closed' : 'Reopened') + ' pull request #' + d.number);
       await reloadPrDetail();
-    } else if (act === 'rerun') {
-      const rerunNumber = d.number;
-      const rerunSeq = prDetailSeq;
-      const n = await invoke('pr_rerun_checks', prArgs({ sha: d.headSha }));
-      showToast('Re-running ' + n + ' workflow' + (n === 1 ? '' : 's'));
-      await new Promise((r) => setTimeout(r, 2000));
-      if (isPrViewOpen() && prState.number === rerunNumber && prDetailSeq === rerunSeq) {
-        await reloadPrDetail();
-      }
-      pollBranchCi();
-    } else if (act === 'comment') {
-      const box = document.getElementById('prNewComment');
-      const body = box.value.trim();
-      if (!body) { btn.disabled = false; return; }
-      await invoke('pr_add_comment', prArgs({ number: d.number, body }));
-      box.value = '';
-      prState.comments = await invoke('pr_comments', prArgs({ number: d.number }));
-      renderPrDetail();
-    } else if (act === 'approve' || act === 'request-changes') {
-      const box = document.getElementById('prReviewBody');
-      const body = box ? box.value.trim() : '';
-      const revErr = document.getElementById('prReviewError');
-      if (revErr) revErr.style.display = 'none';
-      if (act === 'request-changes' && !body) {
-        const msg = 'A review comment is required when requesting changes.';
-        if (revErr) { revErr.textContent = msg; revErr.style.display = 'block'; } else showToast(msg);
-        btn.disabled = false;
-        return;
-      }
-      const event = act === 'approve' ? 'APPROVE' : 'REQUEST_CHANGES';
-      await invoke('pr_submit_review', prArgs({ number: d.number, event, body: body || null }));
-      if (box) box.value = '';
-      showToast((act === 'approve' ? 'Approved' : 'Requested changes on') + ' pull request #' + d.number);
-      await reloadPrDetail();
     }
   } catch (err) {
     btn.disabled = false;
-    if (act === 'rerun') { showToast(parseRustError(err).message); return; }
     showErr(parseRustError(err).message);
   }
 }
@@ -987,5 +977,201 @@ if (prTabOpenWebBtn) {
     if (url) openUrlInBrowser(url);
   };
 }
+
+// ---- PR Detail Find Bar (Cmd+F / Ctrl+F) ----
+const prFindState = { open: false, query: '', matches: [], index: -1, bar: null, input: null, count: null };
+
+function isPrDetailVisible() {
+  return isPrViewOpen() && prState.detail != null && prUI.detailView && prUI.detailView.style.display !== 'none';
+}
+
+function clearPrFindMarks() {
+  if (!prUI.detailView) return;
+  const marks = prUI.detailView.querySelectorAll('mark.pr-find-mark');
+  const parents = new Set();
+  marks.forEach((m) => {
+    const parent = m.parentNode;
+    if (!parent) return;
+    parent.replaceChild(document.createTextNode(m.textContent || ''), m);
+    parents.add(parent);
+  });
+  parents.forEach((p) => p.normalize());
+  prFindState.matches = [];
+  prFindState.index = -1;
+}
+
+function updatePrFindCount() {
+  if (!prFindState.count) return;
+  const total = prFindState.matches.length;
+  if (!prFindState.query) {
+    prFindState.count.textContent = '';
+  } else if (total === 0) {
+    prFindState.count.textContent = '0 / 0';
+  } else {
+    prFindState.count.textContent = (prFindState.index + 1) + ' / ' + total;
+  }
+}
+
+function focusPrFindMatch(index, scroll = true) {
+  const total = prFindState.matches.length;
+  if (!total) {
+    prFindState.index = -1;
+    updatePrFindCount();
+    return;
+  }
+  if (prFindState.index >= 0 && prFindState.matches[prFindState.index]) {
+    prFindState.matches[prFindState.index].classList.remove('active');
+  }
+  prFindState.index = ((index % total) + total) % total;
+  const active = prFindState.matches[prFindState.index];
+  if (active) {
+    active.classList.add('active');
+    if (scroll) active.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  updatePrFindCount();
+}
+
+function applyPrFind(query, { preserveIndex = false, scroll = true } = {}) {
+  const prevIndex = prFindState.index;
+  clearPrFindMarks();
+  prFindState.query = query;
+  if (!query || !prUI.detailView) {
+    updatePrFindCount();
+    return;
+  }
+  const needle = query.toLowerCase();
+  const walker = document.createTreeWalker(prUI.detailView, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+      const p = node.parentElement;
+      if (!p) return NodeFilter.FILTER_REJECT;
+      const tag = p.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'MARK') {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return node.nodeValue.toLowerCase().includes(needle) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  const textNodes = [];
+  let cur;
+  while ((cur = walker.nextNode())) textNodes.push(cur);
+
+  const matches = [];
+  for (const node of textNodes) {
+    const text = node.nodeValue;
+    const lower = text.toLowerCase();
+    let start = 0;
+    let idx = lower.indexOf(needle, start);
+    if (idx === -1) continue;
+    const frag = document.createDocumentFragment();
+    while (idx !== -1) {
+      if (idx > start) frag.appendChild(document.createTextNode(text.slice(start, idx)));
+      const mark = document.createElement('mark');
+      mark.className = 'pr-find-mark';
+      mark.textContent = text.slice(idx, idx + query.length);
+      frag.appendChild(mark);
+      matches.push(mark);
+      start = idx + query.length;
+      idx = lower.indexOf(needle, start);
+    }
+    if (start < text.length) frag.appendChild(document.createTextNode(text.slice(start)));
+    node.parentNode.replaceChild(frag, node);
+  }
+  prFindState.matches = matches;
+  if (matches.length > 0) {
+    const nextIdx = preserveIndex && prevIndex >= 0 ? Math.min(prevIndex, matches.length - 1) : 0;
+    focusPrFindMatch(nextIdx, scroll);
+  } else {
+    updatePrFindCount();
+  }
+}
+
+function ensurePrFindBar() {
+  if (prFindState.bar) return prFindState.bar;
+  const bar = document.createElement('div');
+  bar.id = 'prFindBar';
+  bar.className = 'pr-find-bar';
+  bar.innerHTML =
+    '<input type="text" class="pr-find-input" placeholder="Find in PR…" autocomplete="off" spellcheck="false" />' +
+    '<span class="pr-find-count"></span>' +
+    '<button type="button" class="pr-find-btn" data-pr-find="prev" title="Previous match (Shift+Enter)">↑</button>' +
+    '<button type="button" class="pr-find-btn" data-pr-find="next" title="Next match (Enter)">↓</button>' +
+    '<button type="button" class="pr-find-btn" data-pr-find="close" title="Close (Esc)">✕</button>';
+  document.body.appendChild(bar);
+  const input = bar.querySelector('.pr-find-input');
+  const count = bar.querySelector('.pr-find-count');
+  const runSearch = debounce(() => applyPrFind(input.value), 80);
+  input.addEventListener('input', runSearch);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (prFindState.matches.length === 0 && input.value) {
+        applyPrFind(input.value);
+      } else {
+        focusPrFindMatch(prFindState.index + (e.shiftKey ? -1 : 1));
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePrFindBar();
+    }
+  });
+  bar.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pr-find]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-pr-find');
+    if (act === 'prev') focusPrFindMatch(prFindState.index - 1);
+    else if (act === 'next') focusPrFindMatch(prFindState.index + 1);
+    else if (act === 'close') closePrFindBar();
+  });
+  prFindState.bar = bar;
+  prFindState.input = input;
+  prFindState.count = count;
+  return bar;
+}
+
+function openPrFindBar() {
+  const bar = ensurePrFindBar();
+  prFindState.open = true;
+  bar.classList.add('open');
+  const sel = (window.getSelection ? window.getSelection().toString() : '').trim();
+  if (sel && !sel.includes('\n') && sel.length <= 120 && document.activeElement !== prFindState.input) {
+    prFindState.input.value = sel;
+  }
+  prFindState.input.focus();
+  prFindState.input.select();
+  if (prFindState.input.value) {
+    applyPrFind(prFindState.input.value);
+  }
+}
+
+function closePrFindBar() {
+  if (!prFindState.open) return;
+  prFindState.open = false;
+  if (prFindState.bar) prFindState.bar.classList.remove('open');
+  clearPrFindMarks();
+  updatePrFindCount();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!isPrDetailVisible()) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+    e.preventDefault();
+    e.stopPropagation();
+    openPrFindBar();
+    return;
+  }
+  if (prFindState.open && (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'g' || e.key === 'G')) {
+    e.preventDefault();
+    e.stopPropagation();
+    focusPrFindMatch(prFindState.index + (e.shiftKey ? -1 : 1));
+    return;
+  }
+  if (prFindState.open && e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closePrFindBar();
+  }
+}, true);
 
 export { closePrModal, mountPrDetailToModal, openCreatePrModal, openPrDetail, openPrInTab, openPrModal, openPrStandalone, prUI };
