@@ -93,6 +93,27 @@ jobs:
 
           ls -la "$OUT_DIR"
 
+      - name: Prepare release body
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          {
+            if [ -f RELEASE_NOTES.md ]; then
+              cat RELEASE_NOTES.md
+              echo ""
+              echo "---"
+              echo ""
+            fi
+            cat << 'EOF'
+          See the assets below to download and install this version.
+
+          ### Choosing the right build for your machine
+
+          - **x64** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).
+          - **arm64** — For **MacBook / Mac with Apple Silicon (M1 to M6)**, **Windows on ARM (Snapdragon or MediaTek chipsets)**, and **Linux ARM64**.
+          EOF
+          } > release-body.md
+
       - name: Upload release assets
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -101,13 +122,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: "Git Studio ${{ github.ref_name }}"
-          body: |
-            See the assets below to download and install this version.
-
-            ### Choosing the right build for your machine
-
-            - **x64** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).
-            - **arm64** — For **MacBook / Mac with Apple Silicon (M1 to M6)**, **Windows on ARM (Snapdragon or MediaTek chipsets)**, and **Linux ARM64**.
+          body_path: release-body.md
           draft: true
           prerelease: false
           files: release-assets/*
