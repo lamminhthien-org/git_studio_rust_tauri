@@ -211,7 +211,10 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
   const rows = parseUnifiedDiffLines(lines);
   const total = rows.length;
   let rendered = Math.min(total, MAX_INITIAL_DIFF_LINES);
-  container.appendChild(buildDiffLinesFragment(rows, 0, rendered, filePath));
+  const linesWrap = document.createElement('div');
+  linesWrap.className = 'git-diff-lines';
+  linesWrap.appendChild(buildDiffLinesFragment(rows, 0, rendered, filePath));
+  container.appendChild(linesWrap);
 
   if (rendered >= total) return;
 
@@ -249,7 +252,7 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
   nextBtn.onclick = () => {
     if (streaming) return;
     const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-    container.insertBefore(buildDiffLinesFragment(rows, rendered, nextEnd, filePath), bar);
+    linesWrap.appendChild(buildDiffLinesFragment(rows, rendered, nextEnd, filePath));
     rendered = nextEnd;
     updateBar();
   };
@@ -264,7 +267,7 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
     const pump = () => {
       if (!bar.isConnected || (shouldContinue && !shouldContinue())) return;
       const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-      container.insertBefore(buildDiffLinesFragment(rows, rendered, nextEnd, filePath), bar);
+      linesWrap.appendChild(buildDiffLinesFragment(rows, rendered, nextEnd, filePath));
       rendered = nextEnd;
       if (rendered >= total) {
         bar.remove();

@@ -1739,6 +1739,10 @@ html, body {
 .git-diff-file.expanded .git-diff-file-body {
   display: block;
 }
+.git-diff-lines {
+  min-width: 100%;
+  width: max-content;
+}
 .git-diff-line {
   padding: 0 14px;
   white-space: pre;
@@ -1764,6 +1768,9 @@ html, body {
   min-width: 0;
   padding: 0 14px 0 10px;
   white-space: pre;
+}
+.wrap-lines .git-diff-lines {
+  width: 100%;
 }
 .wrap-lines .git-diff-line {
   white-space: pre-wrap;
