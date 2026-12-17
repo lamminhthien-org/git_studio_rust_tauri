@@ -4192,7 +4192,7 @@ body.explore-standalone-window #ghExploreModal .ghd-dialog-explore {
   align-items: center;
   gap: 2px;
   padding: 4px 8px 0;
-  background: var(--bg-rail, var(--bg));
+  background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   flex-shrink: 0;
@@ -4218,14 +4218,14 @@ body.explore-standalone-window #ghExploreModal .ghd-dialog-explore {
 
 .workspace-tab:hover {
   color: var(--text);
-  background: var(--hover-bg, rgba(255, 255, 255, 0.05));
+  background: var(--bg-hover);
 }
 
 .workspace-tab.active {
-  color: var(--text);
-  background: var(--bg);
-  border-color: var(--border);
-  font-weight: 500;
+  color: var(--text-strong);
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+  font-weight: 600;
 }
 
 .workspace-tab.dragging {
