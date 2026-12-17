@@ -1743,7 +1743,36 @@ html, body {
   padding: 0 14px;
   white-space: pre;
 }
+.git-diff-line-code {
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+  white-space: normal;
+}
+.git-diff-num {
+  flex: 0 0 44px;
+  padding: 0 8px 0 6px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+  opacity: 0.7;
+  font-size: 11px;
+  border-right: 1px solid var(--border-subtle, var(--border));
+}
+.git-diff-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 14px 0 10px;
+  white-space: pre;
+}
 .wrap-lines .git-diff-line {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.wrap-lines .git-diff-line-code {
+  white-space: normal;
+}
+.wrap-lines .git-diff-code {
   white-space: pre-wrap;
   word-break: break-word;
 }

@@ -119,6 +119,31 @@ test('parseSplitDiffRows pairs deletions and additions with line numbers', () =>
   });
 });
 
+test('parseUnifiedDiffLines tracks old and new line numbers across hunks', () => {
+  const c = load(['parseUnifiedDiffLines']);
+  const lines = [
+    'diff --git a/foo.js b/foo.js',
+    '--- a/foo.js',
+    '+++ b/foo.js',
+    '@@ -10,3 +10,4 @@',
+    ' ctx',
+    '-old1',
+    '+new1',
+    '+new2',
+    ' end',
+    '',
+  ];
+  const rows = run(c, `parseUnifiedDiffLines(${JSON.stringify(lines)})`);
+  assert.equal(rows.length, 9);
+  assert.deepEqual(rows[0], { type: 'meta', text: 'diff --git a/foo.js b/foo.js', oldNum: null, newNum: null });
+  assert.deepEqual(rows[3], { type: 'hunk', text: '@@ -10,3 +10,4 @@', oldNum: null, newNum: null });
+  assert.deepEqual(rows[4], { type: 'ctx', text: 'ctx', oldNum: 10, newNum: 10 });
+  assert.deepEqual(rows[5], { type: 'del', text: 'old1', oldNum: 11, newNum: null });
+  assert.deepEqual(rows[6], { type: 'add', text: 'new1', oldNum: null, newNum: 11 });
+  assert.deepEqual(rows[7], { type: 'add', text: 'new2', oldNum: null, newNum: 12 });
+  assert.deepEqual(rows[8], { type: 'ctx', text: 'end', oldNum: 12, newNum: 13 });
+});
+
 test('extractTagsFromRefs returns only tag names', () => {
   const c = load(['extractTagsFromRefs']);
   assert.deepEqual(run(c, `extractTagsFromRefs('HEAD -> main, tag: v1.0, origin/main, tag: v0.9')`), ['v1.0', 'v0.9']);

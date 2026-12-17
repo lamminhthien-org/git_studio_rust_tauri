@@ -77,50 +77,130 @@ if (typeof document !== 'undefined') {
 }
 
 // ---- Git Studio Rendering & Logic ----
-function resolveLangAtIndex(lines, start, filePath) {
-  for (let k = Math.min(start, lines.length) - 1; k >= 0; k--) {
-    const p = extractDiffHeaderPath(lines[k]);
+function parseUnifiedDiffLines(lines) {
+  const rows = [];
+  let oldLine = 0;
+  let newLine = 0;
+  let inHunk = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    if (
+      line.startsWith('+++') ||
+      line.startsWith('---') ||
+      line.startsWith('diff ') ||
+      line.startsWith('index ')
+    ) {
+      if (line.startsWith('diff ')) inHunk = false;
+      rows.push({ type: 'meta', text: line, oldNum: null, newNum: null });
+      continue;
+    }
+
+    if (line.startsWith('@@')) {
+      inHunk = true;
+      const match = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (match) {
+        oldLine = parseInt(match[1], 10);
+        newLine = parseInt(match[2], 10);
+      }
+      rows.push({ type: 'hunk', text: line, oldNum: null, newNum: null });
+      continue;
+    }
+
+    if (line.startsWith('\\')) {
+      rows.push({ type: 'meta', text: line, oldNum: null, newNum: null });
+      continue;
+    }
+
+    if (inHunk) {
+      if (line.startsWith('+')) {
+        rows.push({ type: 'add', text: line.slice(1), oldNum: null, newNum: newLine++ });
+        continue;
+      }
+      if (line.startsWith('-')) {
+        rows.push({ type: 'del', text: line.slice(1), oldNum: oldLine++, newNum: null });
+        continue;
+      }
+      if (line.startsWith(' ')) {
+        rows.push({ type: 'ctx', text: line.slice(1), oldNum: oldLine++, newNum: newLine++ });
+        continue;
+      }
+      if (line === '' && i === lines.length - 1) {
+        continue;
+      }
+      rows.push({ type: 'plain', text: line, oldNum: null, newNum: null });
+      continue;
+    }
+
+    if (line.startsWith('+')) {
+      rows.push({ type: 'add', text: line.slice(1), oldNum: null, newNum: null });
+    } else if (line.startsWith('-')) {
+      rows.push({ type: 'del', text: line.slice(1), oldNum: null, newNum: null });
+    } else if (line.startsWith(' ')) {
+      rows.push({ type: 'ctx', text: line.slice(1), oldNum: null, newNum: null });
+    } else {
+      rows.push({ type: 'plain', text: line, oldNum: null, newNum: null });
+    }
+  }
+
+  return rows;
+}
+
+function resolveLangAtIndex(rows, start, filePath) {
+  for (let k = Math.min(start, rows.length) - 1; k >= 0; k--) {
+    const p = extractDiffHeaderPath(rows[k].text);
     if (p) return detectLanguage(p);
   }
   return detectLanguage(filePath);
 }
 
-function buildDiffLinesFragment(lines, start = 0, end = lines.length, filePath = '') {
+function buildDiffLinesFragment(rows, start = 0, end = rows.length, filePath = '') {
   const frag = document.createDocumentFragment();
-  const limit = Math.min(end, lines.length);
-  let lang = resolveLangAtIndex(lines, start, filePath);
+  const limit = Math.min(end, rows.length);
+  let lang = resolveLangAtIndex(rows, start, filePath);
   for (let i = start; i < limit; i++) {
-    const line = lines[i];
+    const row = rows[i];
     const div = document.createElement('div');
-    let cls = 'git-diff-line';
-    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) {
-      cls += ' git-diff-meta';
-      const p = extractDiffHeaderPath(line);
+    if (row.type === 'meta') {
+      const p = extractDiffHeaderPath(row.text);
       if (p) lang = detectLanguage(p);
-      div.className = cls;
-      div.textContent = line || ' ';
-    } else if (line.startsWith('@@')) {
-      cls += ' git-diff-hunk';
-      div.className = cls;
-      div.textContent = line || ' ';
-    } else if (line.startsWith('+')) {
-      cls += ' git-diff-add';
-      div.className = cls;
-      div.innerHTML = '<span class="git-diff-prefix">+</span>' + highlightCodeLine(line.slice(1), lang);
-    } else if (line.startsWith('-')) {
-      cls += ' git-diff-del';
-      div.className = cls;
-      div.innerHTML = '<span class="git-diff-prefix">-</span>' + highlightCodeLine(line.slice(1), lang);
-    } else if (line.startsWith(' ')) {
-      div.className = cls;
-      div.innerHTML = '<span class="git-diff-prefix"> </span>' + highlightCodeLine(line.slice(1), lang);
-    } else if (line.startsWith('\\')) {
-      cls += ' git-diff-meta';
-      div.className = cls;
-      div.textContent = line;
+      div.className = 'git-diff-line git-diff-meta';
+      div.textContent = row.text || ' ';
+    } else if (row.type === 'hunk') {
+      div.className = 'git-diff-line git-diff-hunk';
+      div.textContent = row.text || ' ';
     } else {
+      let cls = 'git-diff-line git-diff-line-code';
+      let prefix = '';
+      if (row.type === 'add') {
+        cls += ' git-diff-add';
+        prefix = '+';
+      } else if (row.type === 'del') {
+        cls += ' git-diff-del';
+        prefix = '-';
+      } else if (row.type === 'ctx') {
+        prefix = ' ';
+      }
       div.className = cls;
-      div.innerHTML = highlightCodeLine(line, lang);
+
+      const oldNumEl = document.createElement('span');
+      oldNumEl.className = 'git-diff-num git-diff-num-old';
+      oldNumEl.textContent = row.oldNum != null ? String(row.oldNum) : '';
+
+      const newNumEl = document.createElement('span');
+      newNumEl.className = 'git-diff-num git-diff-num-new';
+      newNumEl.textContent = row.newNum != null ? String(row.newNum) : '';
+
+      const codeEl = document.createElement('span');
+      codeEl.className = 'git-diff-code';
+      codeEl.innerHTML =
+        (prefix ? '<span class="git-diff-prefix">' + prefix + '</span>' : '') +
+        highlightCodeLine(row.text, lang);
+
+      div.appendChild(oldNumEl);
+      div.appendChild(newNumEl);
+      div.appendChild(codeEl);
     }
     frag.appendChild(div);
   }
@@ -128,9 +208,10 @@ function buildDiffLinesFragment(lines, start = 0, end = lines.length, filePath =
 }
 
 function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '') {
-  const total = lines.length;
+  const rows = parseUnifiedDiffLines(lines);
+  const total = rows.length;
   let rendered = Math.min(total, MAX_INITIAL_DIFF_LINES);
-  container.appendChild(buildDiffLinesFragment(lines, 0, rendered, filePath));
+  container.appendChild(buildDiffLinesFragment(rows, 0, rendered, filePath));
 
   if (rendered >= total) return;
 
@@ -168,7 +249,7 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
   nextBtn.onclick = () => {
     if (streaming) return;
     const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-    container.insertBefore(buildDiffLinesFragment(lines, rendered, nextEnd, filePath), bar);
+    container.insertBefore(buildDiffLinesFragment(rows, rendered, nextEnd, filePath), bar);
     rendered = nextEnd;
     updateBar();
   };
@@ -183,7 +264,7 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
     const pump = () => {
       if (!bar.isConnected || (shouldContinue && !shouldContinue())) return;
       const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-      container.insertBefore(buildDiffLinesFragment(lines, rendered, nextEnd, filePath), bar);
+      container.insertBefore(buildDiffLinesFragment(rows, rendered, nextEnd, filePath), bar);
       rendered = nextEnd;
       if (rendered >= total) {
         bar.remove();
@@ -1272,4 +1353,4 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
   bodyEl.appendChild(filesWrap);
 }
 
-export { renderHistoryCommitDiff, renderUnifiedDiff, getMediaCategory, renderMediaPreview, parseSplitDiffRows };
+export { renderHistoryCommitDiff, renderUnifiedDiff, getMediaCategory, renderMediaPreview, parseSplitDiffRows, parseUnifiedDiffLines };
