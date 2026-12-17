@@ -42,7 +42,6 @@ function applyAppState(data) {
   appState.accounts = data.accounts || [];
   appState.activeRepoId = data.activeRepoId || null;
   appState.defaultAccountId = data.defaultAccountId || null;
-  appState.oauthClientId = data.oauthClientId || '';
   if (data.theme) {
     applyTheme(data.theme, { persist: false });
   } else {
@@ -52,9 +51,6 @@ function applyAppState(data) {
     applyZoom(data.zoom, { persist: false });
   } else {
     applyZoom(appState.zoom, { persist: true });
-  }
-  if (appState.oauthClientId && !el.oauthClientIdInput.value) {
-    el.oauthClientIdInput.value = appState.oauthClientId;
   }
   renderRail();
 }

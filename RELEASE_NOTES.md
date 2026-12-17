@@ -1,6 +1,9 @@
-# Release v1.1.1
+# Release v1.1.2
 
 ## Changes
+- Removed GitHub OAuth Device Flow login (accounts now sign in via Personal Access Token or `gh` CLI import).
+
+## Included from 1.1.1
 - Removed Copilot integration.
 
 ## Included from 1.1.0

@@ -2176,22 +2176,6 @@ html, body {
   align-items: center;
   gap: 8px;
 }
-.oauth-device-box {
-  padding: 12px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  text-align: center;
-}
-.oauth-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--accent-fg);
-  margin: 6px 0;
-}
-
 /* Cherry-pick & Conflict modals */
 .ghd-commit-preview {
   background: var(--bg-canvas);

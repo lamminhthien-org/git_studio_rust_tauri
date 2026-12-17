@@ -166,18 +166,9 @@ const el = {
   importGhCliBtn: document.getElementById('importGhCliBtn'),
   accountsList: document.getElementById('accountsList'),
   acctPatForm: document.getElementById('acctPatForm'),
-  acctOauthForm: document.getElementById('acctOauthForm'),
   patHostInput: document.getElementById('patHostInput'),
   patTokenInput: document.getElementById('patTokenInput'),
   patLoginBtn: document.getElementById('patLoginBtn'),
-  oauthHostInput: document.getElementById('oauthHostInput'),
-  oauthClientIdInput: document.getElementById('oauthClientIdInput'),
-  oauthStartBtn: document.getElementById('oauthStartBtn'),
-  oauthDeviceBox: document.getElementById('oauthDeviceBox'),
-  oauthUserCode: document.getElementById('oauthUserCode'),
-  oauthPollStatus: document.getElementById('oauthPollStatus'),
-  oauthCopyCodeBtn: document.getElementById('oauthCopyCodeBtn'),
-  oauthOpenBrowserBtn: document.getElementById('oauthOpenBrowserBtn'),
 
   // Clone modal
   cloneModal: document.getElementById('cloneModal'),

@@ -85,7 +85,7 @@
 
 - **Standalone Repository Manager**: Add existing local Git repositories via native macOS folder picker, filter saved repositories, and switch between them without File Explorer.
 - **Multi-Account GitHub Support**:
-  - Sign in to multiple GitHub (or GitHub Enterprise) accounts via **Personal Access Token (PAT)**, **Browser OAuth Device Flow**, or one-click **Import from `gh` CLI**.
+  - Sign in to multiple GitHub (or GitHub Enterprise) accounts via **Personal Access Token (PAT)** or one-click **Import from `gh` CLI**.
   - Tokens are stored securely in **macOS Keychain** (`com.gitstudio.mac.github`).
   - Bind a specific GitHub account per repository — `clone`, `fetch`, `pull`, and `push` inject an ephemeral `GIT_ASKPASS` helper for that account without modifying global Git config.
   - One-click **Sync Git Identity** to set local `user.name` and `user.email` to match the bound account.

@@ -1,6 +1,6 @@
 {
   "name": "git-studio-mac",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Dedicated macOS Git Studio desktop app built with Rust and Tauri v2",
   "scripts": {

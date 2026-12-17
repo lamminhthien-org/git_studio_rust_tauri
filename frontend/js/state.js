@@ -6,7 +6,6 @@ const appState = {
   accounts: [],
   activeRepoId: null,
   defaultAccountId: null,
-  oauthClientId: '',
   repoFilter: '',
   theme: localStorage.getItem('git-studio-theme') || 'dark',
   zoom: clampZoom(parseFloat(localStorage.getItem('git-studio-zoom')) || 1.0),
@@ -142,8 +141,6 @@ const gitState = {
     commits: [],
     onConfirm: null,
   },
-  oauthPollTimer: null,
-  oauthDeviceData: null,
 };
 
 function getActiveRepo() {

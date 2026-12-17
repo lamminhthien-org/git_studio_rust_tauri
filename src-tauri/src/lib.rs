@@ -11,7 +11,7 @@ use git::{
     ConflictFileContent, ConflictsResult, DeleteBranchResult, GitCredentialsStatus, GitStatus,
     GlobalGitConfig, PushResult, StashInfo, WorktreeInfo,
 };
-use github::{DeviceFlowPollResult, DeviceFlowStart, RemoteRepo};
+use github::RemoteRepo;
 use serde::Serialize;
 use std::path::Path;
 use store::{load_state, now_iso, save_state, AppStateData, GitHubAccount, SavedRepo};
@@ -240,23 +240,6 @@ async fn publish_repository(
 #[tauri::command]
 async fn github_login_pat(host: String, token: String) -> Result<GitHubAccount, String> {
     github::login_with_pat(host, token).await
-}
-
-#[tauri::command]
-async fn github_start_device_flow(
-    host: String,
-    client_id: String,
-) -> Result<DeviceFlowStart, String> {
-    github::start_device_flow(host, client_id).await
-}
-
-#[tauri::command]
-async fn github_poll_device_flow(
-    host: String,
-    client_id: String,
-    device_code: String,
-) -> Result<DeviceFlowPollResult, String> {
-    github::poll_device_flow(host, client_id, device_code).await
 }
 
 #[tauri::command]
@@ -1125,8 +1108,6 @@ pub fn run() {
             create_repository,
             publish_repository,
             github_login_pat,
-            github_start_device_flow,
-            github_poll_device_flow,
             github_import_gh_cli,
             github_remove_account,
             github_set_default_account,

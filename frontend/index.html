@@ -492,8 +492,7 @@
 
         <div class="acct-add-box">
           <div class="acct-mode-tabs">
-            <button class="acct-mode-tab active" data-acct-mode="pat"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg> Personal Access Token</button>
-            <button class="acct-mode-tab" data-acct-mode="oauth"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg> Browser Login (OAuth Device)</button>
+            <button class="acct-mode-tab active" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg> Personal Access Token</button>
           </div>
 
           <!-- PAT Form -->
@@ -508,30 +507,6 @@
             </div>
             <div style="display:flex;justify-content:flex-end">
               <button id="patLoginBtn" class="ghd-btn ghd-btn-primary">Sign In with Token</button>
-            </div>
-          </div>
-
-          <!-- OAuth Device Flow Form -->
-          <div id="acctOauthForm" class="acct-form" style="display:none">
-            <div class="form-row">
-              <label>GitHub Host</label>
-              <input id="oauthHostInput" class="git-input" value="github.com" placeholder="github.com" />
-            </div>
-            <div class="form-row">
-              <label>GitHub OAuth App Client ID (with Device Flow enabled)</label>
-              <input id="oauthClientIdInput" class="git-input" placeholder="Ov23li..." />
-            </div>
-            <div id="oauthDeviceBox" class="oauth-device-box" style="display:none">
-              <div style="font-size:12px;color:var(--muted)">Enter this code on GitHub in your browser:</div>
-              <div id="oauthUserCode" class="oauth-code">----</div>
-              <div id="oauthPollStatus" style="font-size:12px;color:var(--accent-fg-strong)">Waiting for authorization...</div>
-              <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
-                <button id="oauthCopyCodeBtn" class="ghd-btn ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg> Copy Code</button>
-                <button id="oauthOpenBrowserBtn" class="ghd-btn ghd-btn-primary ghd-btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg> Open GitHub</button>
-              </div>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px">
-              <button id="oauthStartBtn" class="ghd-btn ghd-btn-primary">Start Browser Sign-In</button>
             </div>
           </div>
         </div>

@@ -13,7 +13,7 @@ import {
   switchRepoSettingsTab,
   withLoading,
 } from './repository.js';
-import { closeAccountsModal, getOauthSessionId, openAccountsModal, renderAccountsList, stopOauthPolling } from './accounts.js';
+import { closeAccountsModal, openAccountsModal, renderAccountsList } from './accounts.js';
 import { closeCloneModal, loadCloneGithubRepos, openCloneModal, renderCloneGithubRepoList, setCloneMode } from './clone.js';
 import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
 import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './history-actions.js';
@@ -118,15 +118,6 @@ el.accountsModalCloseBtn.onclick = closeAccountsModal;
 el.accountsDoneBtn.onclick = closeAccountsModal;
 el.accountsModal.onclick = (e) => { if (e.target === el.accountsModal) closeAccountsModal(); };
 
-document.querySelectorAll('[data-acct-mode]').forEach((btn) => {
-  btn.onclick = () => {
-    const mode = btn.getAttribute('data-acct-mode');
-    document.querySelectorAll('[data-acct-mode]').forEach((b) => b.classList.toggle('active', b === btn));
-    el.acctPatForm.style.display = mode === 'pat' ? 'flex' : 'none';
-    el.acctOauthForm.style.display = mode === 'oauth' ? 'flex' : 'none';
-  };
-});
-
 el.importGhCliBtn.onclick = () => withLoading(el.importGhCliBtn, async () => {
   el.importGhCliBtn.disabled = true;
   el.importGhCliBtn.textContent = 'Importing...';
@@ -166,87 +157,6 @@ el.patLoginBtn.onclick = () => withLoading(el.patLoginBtn, async () => {
     el.patLoginBtn.textContent = 'Sign In with Token';
   }
 });
-
-el.oauthStartBtn.onclick = () => withLoading(el.oauthStartBtn, async () => {
-  const host = el.oauthHostInput.value.trim() || 'github.com';
-  const clientId = el.oauthClientIdInput.value.trim();
-  if (!clientId) { showToast('Please enter your GitHub OAuth App Client ID'); return; }
-  stopOauthPolling();
-  const sessionId = getOauthSessionId();
-  el.oauthStartBtn.disabled = true;
-  try {
-    const started = await invoke('github_start_device_flow', { host, clientId });
-    if (sessionId !== getOauthSessionId() || !el.accountsModal.classList.contains('open')) {
-      return;
-    }
-    gitState.oauthDeviceData = { ...started, host, clientId };
-    el.oauthUserCode.textContent = started.userCode;
-    el.oauthPollStatus.textContent = 'Waiting for browser authorization...';
-    el.oauthDeviceBox.style.display = 'block';
-    openUrlInBrowser(started.verificationUri);
-
-    let intervalMs = Math.max(5, started.interval || 5) * 1000;
-    const scheduleNextPoll = () => {
-      if (sessionId !== getOauthSessionId() || !el.accountsModal.classList.contains('open')) {
-        return;
-      }
-      gitState.oauthPollTimer = setTimeout(async () => {
-        gitState.oauthPollTimer = null;
-        if (sessionId !== getOauthSessionId() || !el.accountsModal.classList.contains('open')) {
-          return;
-        }
-        try {
-          const poll = await invoke('github_poll_device_flow', {
-            host,
-            clientId,
-            deviceCode: started.deviceCode,
-          });
-          if (sessionId !== getOauthSessionId() || !el.accountsModal.classList.contains('open')) {
-            return;
-          }
-          el.oauthPollStatus.textContent = poll.message || poll.status;
-          if (poll.status === 'authorized') {
-            stopOauthPolling();
-            el.oauthDeviceBox.style.display = 'none';
-            const state = await invoke('get_app_state');
-            applyAppState(state);
-            renderAccountsList();
-            if (getActiveRepo()) refreshGitStatus().catch(() => {});
-            showToast('Signed in as @' + (poll.account ? poll.account.login : 'GitHub'));
-          } else if (poll.status === 'expired' || poll.status === 'denied') {
-            stopOauthPolling();
-          } else {
-            if (poll.status === 'slow_down') {
-              intervalMs += 5000;
-            }
-            scheduleNextPoll();
-          }
-        } catch (err) {
-          if (sessionId !== getOauthSessionId()) return;
-          stopOauthPolling();
-          el.oauthPollStatus.textContent = parseRustError(err).message;
-        }
-      }, intervalMs);
-    };
-    scheduleNextPoll();
-  } catch (err) {
-    if (sessionId === getOauthSessionId()) {
-      showToast(parseRustError(err).message);
-    }
-  } finally {
-    el.oauthStartBtn.disabled = false;
-  }
-});
-
-el.oauthCopyCodeBtn.onclick = () => {
-  if (gitState.oauthDeviceData) {
-    navigator.clipboard.writeText(gitState.oauthDeviceData.userCode);
-    showToast('Copied code: ' + gitState.oauthDeviceData.userCode);
-  }
-};
-el.oauthOpenBrowserBtn.onclick = () => {
-  if (gitState.oauthDeviceData) openUrlInBrowser(gitState.oauthDeviceData.verificationUri);
-};
 
 // Clone modal events
 el.cloneModalCloseBtn.onclick = closeCloneModal;

@@ -12,24 +12,6 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DeviceFlowStart {
-    pub device_code: String,
-    pub user_code: String,
-    pub verification_uri: String,
-    pub expires_in: u64,
-    pub interval: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeviceFlowPollResult {
-    pub status: String, // "pending" | "slow_down" | "expired" | "denied" | "authorized"
-    pub message: Option<String>,
-    pub account: Option<GitHubAccount>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RemoteRepo {
     pub id: u64,
     pub full_name: String,
@@ -77,24 +59,6 @@ struct GhRepoEntry {
     default_branch: Option<String>,
     updated_at: Option<String>,
     language: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DeviceCodeResponse {
-    device_code: Option<String>,
-    user_code: Option<String>,
-    verification_uri: Option<String>,
-    expires_in: Option<u64>,
-    interval: Option<u64>,
-    error: Option<String>,
-    error_description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DeviceTokenResponse {
-    access_token: Option<String>,
-    error: Option<String>,
-    error_description: Option<String>,
 }
 
 pub fn normalize_host(host: &str) -> String {
@@ -267,128 +231,6 @@ pub async fn login_with_pat(host: String, token: String) -> Result<GitHubAccount
     })
     .await
     .map_err(|e| format!("Task error: {e}"))?
-}
-
-pub async fn start_device_flow(
-    host: String,
-    client_id: String,
-) -> Result<DeviceFlowStart, String> {
-    let clean_client = client_id.trim().to_string();
-    if clean_client.is_empty() {
-        return Err("GitHub OAuth App Client ID is required for browser device login.".to_string());
-    }
-    let clean_host = normalize_host(&host);
-    let resp = shared_http_client()
-        .post(format!("https://{clean_host}/login/device/code"))
-        .header(ACCEPT, "application/json")
-        .form(&[
-            ("client_id", clean_client.as_str()),
-            ("scope", "repo read:user user:email"),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Failed to start GitHub device flow: {e}"))?;
-
-    let payload: DeviceCodeResponse = resp
-        .json()
-        .await
-        .map_err(|e| format!("Invalid response from GitHub device flow: {e}"))?;
-
-    if let Some(err) = payload.error {
-        return Err(payload.error_description.unwrap_or(err));
-    }
-
-    // Save the client_id for convenience without blocking Tokio workers.
-    let _ = tokio::task::spawn_blocking(move || {
-        if let Ok(mut state) = load_state() {
-            state.oauth_client_id = Some(clean_client);
-            let _ = save_state(&state);
-        }
-    })
-    .await;
-
-    Ok(DeviceFlowStart {
-        device_code: payload.device_code.unwrap_or_default(),
-        user_code: payload.user_code.unwrap_or_default(),
-        verification_uri: payload
-            .verification_uri
-            .unwrap_or_else(|| format!("https://{clean_host}/login/device")),
-        expires_in: payload.expires_in.unwrap_or(900),
-        interval: payload.interval.unwrap_or(5),
-    })
-}
-
-pub async fn poll_device_flow(
-    host: String,
-    client_id: String,
-    device_code: String,
-) -> Result<DeviceFlowPollResult, String> {
-    let clean_host = normalize_host(&host);
-    let resp = shared_http_client()
-        .post(format!("https://{clean_host}/login/oauth/access_token"))
-        .header(ACCEPT, "application/json")
-        .form(&[
-            ("client_id", client_id.trim()),
-            ("device_code", device_code.trim()),
-            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Failed to poll GitHub device flow: {e}"))?;
-
-    let payload: DeviceTokenResponse = resp
-        .json()
-        .await
-        .map_err(|e| format!("Invalid token response from GitHub: {e}"))?;
-
-    if let Some(token) = payload.access_token {
-        let (login, name, email, avatar_url) = fetch_user_profile(&clean_host, &token).await?;
-        let account = tokio::task::spawn_blocking(move || {
-            upsert_account_in_store(
-                clean_host,
-                login,
-                name,
-                email,
-                avatar_url,
-                "oauth".to_string(),
-                &token,
-            )
-        })
-        .await
-        .map_err(|e| format!("Task error: {e}"))??;
-        return Ok(DeviceFlowPollResult {
-            status: "authorized".to_string(),
-            message: Some(format!("Signed in as @{}", account.login)),
-            account: Some(account),
-        });
-    }
-
-    match payload.error.as_deref() {
-        Some("authorization_pending") => Ok(DeviceFlowPollResult {
-            status: "pending".to_string(),
-            message: Some("Waiting for browser authorization...".to_string()),
-            account: None,
-        }),
-        Some("slow_down") => Ok(DeviceFlowPollResult {
-            status: "slow_down".to_string(),
-            message: Some("Slowing down polling interval...".to_string()),
-            account: None,
-        }),
-        Some("expired_token") => Ok(DeviceFlowPollResult {
-            status: "expired".to_string(),
-            message: Some("Device code expired. Please try again.".to_string()),
-            account: None,
-        }),
-        Some("access_denied") => Ok(DeviceFlowPollResult {
-            status: "denied".to_string(),
-            message: Some("Authorization was denied in browser.".to_string()),
-            account: None,
-        }),
-        other => Err(payload
-            .error_description
-            .or_else(|| other.map(|s| s.to_string()))
-            .unwrap_or_else(|| "Unknown OAuth polling error".to_string())),
-    }
 }
 
 /// Detect and import all accounts logged into GitHub CLI (`gh`).

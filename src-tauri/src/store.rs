@@ -56,7 +56,6 @@ pub struct AppStateData {
     pub accounts: Vec<GitHubAccount>,
     pub active_repo_id: Option<String>,
     pub default_account_id: Option<String>,
-    pub oauth_client_id: Option<String>,
     #[serde(default)]
     pub theme: Option<String>,
     #[serde(default)]

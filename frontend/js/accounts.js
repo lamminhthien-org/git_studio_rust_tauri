@@ -1,35 +1,18 @@
 import { escapeHtml, invoke, parseRustError, showToast } from './utils.js';
-import { appState, getActiveRepo, gitState } from './state.js';
+import { appState, getActiveRepo } from './state.js';
 import { el } from './dom.js';
 import { applyAppState } from './rail.js';
 import { withLoading } from './repository.js';
 import { refreshGitStatus } from './stashes-sync.js';
 
 // ---- Multi-Account GitHub Modal ----
-let oauthSessionId = 0;
-
-function getOauthSessionId() {
-  return oauthSessionId;
-}
-
 function openAccountsModal() {
   renderAccountsList();
   el.accountsModal.classList.add('open');
 }
 
 function closeAccountsModal() {
-  stopOauthPolling();
-  gitState.oauthDeviceData = null;
   el.accountsModal.classList.remove('open');
-}
-
-function stopOauthPolling() {
-  oauthSessionId += 1;
-  if (gitState.oauthPollTimer) {
-    clearTimeout(gitState.oauthPollTimer);
-    gitState.oauthPollTimer = null;
-  }
-  gitState.oauthDeviceData = null;
 }
 
 function renderAccountsList() {
@@ -89,4 +72,4 @@ function renderAccountsList() {
   });
 }
 
-export { closeAccountsModal, getOauthSessionId, openAccountsModal, renderAccountsList, stopOauthPolling };
+export { closeAccountsModal, openAccountsModal, renderAccountsList };
