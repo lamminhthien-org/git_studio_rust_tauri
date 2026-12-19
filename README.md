@@ -136,3 +136,32 @@ npm run build:windows:x86      # x86_64-pc-windows-msvc
 npm run build:windows:arm64    # aarch64-pc-windows-msvc
 npm run build:windows          # x86 + arm64
 ```
+
+---
+
+## Test Coverage
+
+### Summary
+
+| Layer | Runner | Tests | Lines | Branches / Regions | Functions | Statements |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Frontend** (JavaScript) | Vitest (`v8`) | 165 passed (32 files) | **99.28%** | **99.20%** (branches) | **98.99%** | **99.16%** |
+| **Backend** (Rust) | `cargo llvm-cov --lib` | 71 passed | **80.52%** | **83.85%** (regions) | **57.30%** | — |
+
+<sub>Backend coverage excludes Tauri bootstrap/menu/updater glue (<code>main.rs</code>, <code>menu.rs</code>, <code>updater.rs</code>).</sub>
+
+### Run Tests & Coverage
+
+```bash
+# Run all tests
+npm test
+
+# Frontend coverage
+npm run test:fe:cov
+
+# Backend coverage (requires cargo-llvm-cov)
+npm run test:be:cov
+
+# Combined coverage report
+npm run test:cov
+```
