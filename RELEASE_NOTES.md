@@ -1,6 +1,11 @@
-# Release v1.1.10
+# Release v1.1.11
 
-## Improvements & Fixes
+## What's New
+- **In-App SSH Key Generation**: Added support for generating new `ed25519` SSH keys directly from the Accounts SSH login modal with key name validation and overwrite protection.
+- **Quick Public Key Setup**: Displays the generated public key with one-click **Copy Public Key** and **Add SSH Key on GitHub** buttons, automatically fills in the private key path, and refreshes SSH key suggestions.
+- Added backend `github_generate_ssh_key` command and unit tests for SSH key name validation and keypair generation.
+
+## Included from 1.1.10
 - **Split Diff Horizontal Scrolling (No-Wrap Mode)**: Fixed broken per-line horizontal scrollbars in Split (side-by-side) diff view when line wrapping is disabled. Replaced individual cell scrollbars with a single sticky dual-pane horizontal scrollbar per split diff table and smooth trackpad/Shift+wheel horizontal scrolling per side while keeping left and right columns aligned 50/50.
 
 ## Included from 1.1.9
