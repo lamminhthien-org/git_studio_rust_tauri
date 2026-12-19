@@ -5,6 +5,7 @@ const TABS_STORAGE_KEY = 'git-studio-workspace-tabs';
 export const tabsState = {
   tabs: [],
   activeTabId: null,
+  closedTabs: [],
 };
 
 let draggedTabId = null;
@@ -125,7 +126,7 @@ export function renderTabBar() {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'workspace-tab-close';
-    closeBtn.title = 'Close tab';
+    closeBtn.title = 'Close tab (⌘W)';
     closeBtn.setAttribute('aria-label', `Close ${tab.title}`);
     closeBtn.innerHTML =
       '<svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
@@ -135,6 +136,13 @@ export function renderTabBar() {
     });
 
     el.addEventListener('click', () => activateTab(tab.id));
+    el.addEventListener('auxclick', (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTab(tab.id);
+      }
+    });
     el.addEventListener('dragstart', (e) => {
       draggedTabId = tab.id;
       el.classList.add('dragging');
@@ -234,10 +242,16 @@ export async function openPrTab(repo, prNumber, prTitle) {
 
 export async function closeTab(tabId) {
   const idx = tabsState.tabs.findIndex((t) => t.id === tabId);
-  if (idx === -1) return;
+  if (idx === -1) return false;
 
   const wasActive = tabsState.activeTabId === tabId;
-  tabsState.tabs.splice(idx, 1);
+  const [removed] = tabsState.tabs.splice(idx, 1);
+  if (removed) {
+    tabsState.closedTabs.push({ ...removed, closedAtIndex: idx });
+    if (tabsState.closedTabs.length > 20) {
+      tabsState.closedTabs.shift();
+    }
+  }
 
   if (wasActive) {
     const next = tabsState.tabs[idx] || tabsState.tabs[idx - 1] || null;
@@ -253,6 +267,47 @@ export async function closeTab(tabId) {
     saveStoredTabs();
     renderTabBar();
   }
+  return true;
+}
+
+export async function closeActiveTab() {
+  if (!isFeatureEnabled('tabs') || tabsState.tabs.length === 0) return false;
+  const targetId = tabsState.activeTabId || tabsState.tabs[tabsState.tabs.length - 1]?.id;
+  if (!targetId) return false;
+  return closeTab(targetId);
+}
+
+export async function activateRelativeTab(delta) {
+  if (!isFeatureEnabled('tabs') || tabsState.tabs.length < 2) return false;
+  const total = tabsState.tabs.length;
+  const currentIdx = tabsState.tabs.findIndex((t) => t.id === tabsState.activeTabId);
+  const baseIdx = currentIdx === -1 ? 0 : currentIdx;
+  const nextIdx = ((baseIdx + delta) % total + total) % total;
+  const nextTab = tabsState.tabs[nextIdx];
+  if (!nextTab) return false;
+  await activateTab(nextTab.id);
+  return true;
+}
+
+export async function reopenClosedTab() {
+  if (!isFeatureEnabled('tabs') || !tabsState.closedTabs.length) return false;
+  while (tabsState.closedTabs.length) {
+    const entry = tabsState.closedTabs.pop();
+    if (!entry) continue;
+    const existing = tabsState.tabs.find((t) => t.id === entry.id);
+    if (existing) {
+      await activateTab(existing.id);
+      return true;
+    }
+    const { closedAtIndex, ...tab } = entry;
+    const insertIdx = Number.isInteger(closedAtIndex)
+      ? Math.max(0, Math.min(closedAtIndex, tabsState.tabs.length))
+      : tabsState.tabs.length;
+    tabsState.tabs.splice(insertIdx, 0, tab);
+    await activateTab(tab.id);
+    return true;
+  }
+  return false;
 }
 
 export function initTabs(opts = {}) {

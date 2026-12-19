@@ -55,7 +55,16 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .build(app)?,
         )
         .separator()
-        .item(&PredefinedMenuItem::close_window(app, None)?)
+        .item(
+            &MenuItemBuilder::with_id("close-tab-or-popup", "Close Tab / Popup")
+                .accelerator("CmdOrCtrl+W")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("reopen-closed-tab", "Reopen Closed Tab")
+                .accelerator("Alt+Shift+CmdOrCtrl+T")
+                .build(app)?,
+        )
         .build()?;
 
     let edit_menu = SubmenuBuilder::new(app, "Edit")
@@ -85,6 +94,33 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .accelerator("CmdOrCtrl+2")
                 .build(app)?,
         )
+        .item(
+            &MenuItemBuilder::with_id("show-stashed-changes-tab", "Show Stashes")
+                .accelerator("CmdOrCtrl+3")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("show-worktrees-tab", "Show Worktrees")
+                .accelerator("CmdOrCtrl+4")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("show-search", "Show Search")
+                .accelerator("CmdOrCtrl+5")
+                .build(app)?,
+        )
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("next-tab", "Select Next Tab")
+                .accelerator("Shift+CmdOrCtrl+]")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("previous-tab", "Select Previous Tab")
+                .accelerator("Shift+CmdOrCtrl+[")
+                .build(app)?,
+        )
+        .separator()
         .item(
             &MenuItemBuilder::with_id("show-repository-list", "Show Repository List")
                 .accelerator("CmdOrCtrl+T")
@@ -319,8 +355,14 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let focused_win = app
+        .webview_windows()
+        .into_values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .or_else(|| app.get_webview_window("main"));
+
     if id == "toggle-devtools" {
-        if let Some(win) = app.get_webview_window("main") {
+        if let Some(ref win) = focused_win {
             if win.is_devtools_open() {
                 win.close_devtools();
             } else {
@@ -328,7 +370,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             }
         }
     }
-    if let Some(win) = app.get_webview_window("main") {
+    if let Some(win) = focused_win {
         let _ = win.emit("menu-action", id);
     } else {
         let _ = app.emit("menu-action", id);
