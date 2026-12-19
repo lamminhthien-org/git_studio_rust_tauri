@@ -671,6 +671,11 @@ fn open_with_default_program(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_in_gitk(repo_path: String, file_path: Option<String>) -> Result<(), String> {
+    external::open_in_gitk(&repo_path, file_path.as_deref())
+}
+
+#[tauri::command]
 fn open_in_external_editor(
     path: String,
     editor_path: Option<String>,
@@ -1226,6 +1231,7 @@ pub fn run() {
             reveal_in_finder,
             open_with_default_program,
             open_in_external_editor,
+            open_in_gitk,
             show_logs_in_finder,
             watcher::watch_repo,
             watcher::unwatch_repo,

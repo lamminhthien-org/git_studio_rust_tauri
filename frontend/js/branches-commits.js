@@ -323,11 +323,24 @@ function openFileInEditor(app, filePath) {
   invoke('open_external', { app, repoPath: filePath }).catch((e) => showToast(parseRustError(e).message));
 }
 
+function openFileInGitk(filePath) {
+  if (!gitState.repoRoot || !filePath) return;
+  invoke('open_in_gitk', { repoPath: gitState.repoRoot, filePath })
+    .catch((e) => showToast(parseRustError(e).message));
+}
+
 function openFilePathContextMenu(x, y, rawPath) {
   const rel = String(rawPath || '').split(' → ').pop();
   const abs = joinRepoPath(rel);
   const githubUrl = buildGitHubFileUrl(rel);
   openSimpleContextMenu(x, y, rel, [
+    {
+      label: 'Track File History in gitk',
+      disabled: !gitState.repoRoot || !rel,
+      title: rel ? 'Open gitk to track commit history for ' + rel : 'No file selected',
+      onClick: () => openFileInGitk(rel),
+    },
+    { sep: true },
     {
       label: 'Reveal in Finder',
       onClick: () => invoke('reveal_in_finder', { path: abs }).catch(() => openFileInEditor('finder', abs)),

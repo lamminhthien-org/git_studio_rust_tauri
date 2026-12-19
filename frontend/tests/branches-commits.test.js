@@ -255,8 +255,13 @@ describe('branches-commits', () => {
     expect(el.commitContextMenu.classList.contains('open')).toBe(true);
     const buttons = () => Array.from(el.commitContextMenu.querySelectorAll('button'));
 
-    // Reveal in Finder (success)
+    // Track File History in gitk
     buttons()[0].click();
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('open_in_gitk', { repoPath: '/repo', filePath: 'src/new.js' });
+
+    // Reveal in Finder (success)
+    openFilePathContextMenu(10, 20, 'old.js → src/new.js');
+    buttons()[1].click();
     expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('reveal_in_finder', { path: '/repo/src/new.js' });
 
     // Reveal in Finder (fallback to open_external, which also fails -> toast)
@@ -264,30 +269,31 @@ describe('branches-commits', () => {
       .mockRejectedValueOnce(new Error('no finder'))
       .mockRejectedValueOnce(new Error('open failed'));
     openFilePathContextMenu(10, 20, 'src/new.js');
-    buttons()[0].click();
+    buttons()[1].click();
     await new Promise((r) => setTimeout(r, 0));
 
     // Open in External Editor & Default Program & Copy & View on GitHub
     openFilePathContextMenu(10, 20, 'src/new.js');
-    buttons()[1].click();
+    buttons()[2].click();
     expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('open_external', { app: 'vscode', repoPath: '/repo/src/new.js' });
 
     openFilePathContextMenu(10, 20, 'src/new.js');
-    buttons()[2].click();
+    buttons()[3].click();
     expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('open_external', { app: 'default', repoPath: '/repo/src/new.js' });
 
-    openFilePathContextMenu(10, 20, 'src/new.js');
-    buttons()[3].click();
     openFilePathContextMenu(10, 20, 'src/new.js');
     buttons()[4].click();
     openFilePathContextMenu(10, 20, 'src/new.js');
     buttons()[5].click();
+    openFilePathContextMenu(10, 20, 'src/new.js');
+    buttons()[6].click();
     expect(window.__TAURI__.opener.openUrl).toHaveBeenCalledWith('https://github.com/org/repo/blob/HEAD/src/new.js');
 
-    // No GitHub remote -> disabled View on GitHub
+    // No GitHub remote & empty path -> disabled gitk & View on GitHub
     gitState.credentials = { remotes: [] };
     openFilePathContextMenu(10, 20, '');
-    expect(buttons()[5].disabled).toBe(true);
+    expect(buttons()[0].disabled).toBe(true);
+    expect(buttons()[6].disabled).toBe(true);
 
     // Simple context menu without header, with danger & disabled items
     const onClick = vi.fn();

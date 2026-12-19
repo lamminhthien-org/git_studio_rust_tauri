@@ -6,6 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
+    "install:gitk": "node scripts/install-git-tools.mjs",
     "version:bump": "node scripts/bump-version.mjs",
     "build": "node scripts/tauri-build.mjs",
     "build:macos": "npm run build:macos:x86 && npm run build:macos:arm64",

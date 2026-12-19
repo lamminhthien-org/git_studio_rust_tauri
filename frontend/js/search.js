@@ -1,6 +1,7 @@
 import { escapeHtml, invoke, parseRustError } from './utils.js';
 import { gitState } from './state.js';
 import { el } from './dom.js';
+import { openFilePathContextMenu } from './branches-commits.js';
 
 const LANGUAGE_COLORS = {
   Rust: '#dea584',
@@ -264,7 +265,7 @@ function renderFileResults() {
       const pathHtml = searchState.query.trim()
         ? highlightMatchInLine(file.path, searchState.query.trim(), false, false)
         : escapeHtml(file.path);
-      return `<div class="search-file-row">` +
+      return `<div class="search-file-row" data-path="${escapeHtml(file.path)}">` +
         `<span class="search-lang-dot" style="background:${color}"></span>` +
         `<span class="search-file-row-path">${pathHtml}</span>` +
         `<span class="search-file-row-lang">${escapeHtml(file.language)}</span>` +
@@ -422,6 +423,21 @@ function initSearchHandlers() {
         }
         renderCodeResults();
       }
+    });
+  }
+  if (el.searchResultsBody) {
+    el.searchResultsBody.addEventListener('contextmenu', (e) => {
+      const fileRow = e.target && e.target.closest('.search-file-row[data-path]');
+      const codeHeader = e.target && e.target.closest('.search-file-card-header[data-toggle-file]');
+      const filePath = fileRow
+        ? fileRow.getAttribute('data-path')
+        : codeHeader
+          ? codeHeader.getAttribute('data-toggle-file')
+          : null;
+      if (!filePath) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openFilePathContextMenu(e.clientX, e.clientY, filePath);
     });
   }
 }

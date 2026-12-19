@@ -149,6 +149,18 @@ pub fn open_with_default_program(path: &str) -> Result<(), String> {
     spawn_and_reap(cmd).map_err(|e| format!("Failed to open with default program: {e}"))
 }
 
+pub fn open_in_gitk(repo_path: &str, file_path: Option<&str>) -> Result<(), String> {
+    let mut cmd = Command::new("gitk");
+    cmd.current_dir(repo_path);
+    cmd.env("PATH", crate::git::enhanced_path());
+    if let Some(fp) = file_path.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.args(["--follow", "--", fp]);
+    }
+    spawn_and_reap(cmd).map_err(|e| {
+        format!("Failed to open gitk: {e}. Make sure gitk is installed (e.g. brew install git-gui).")
+    })
+}
+
 pub fn open_in_external_editor(
     path: &str,
     editor_path: Option<&str>,
@@ -334,7 +346,36 @@ mod tests {
             assert!(open_with_default_program("/r")
                 .unwrap_err()
                 .contains("default program"));
+            assert!(open_in_gitk("/r", Some("src/main.rs"))
+                .unwrap_err()
+                .contains("Failed to open gitk"));
         }
+    }
+
+    #[test]
+    fn open_in_gitk_passes_follow_for_single_file_and_none_for_repo() {
+        let recorded: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                rec.borrow_mut().push(cmd_parts(&cmd));
+                Ok(())
+            });
+            open_in_gitk("/repo", Some("src/main.rs")).unwrap();
+            open_in_gitk("/repo", Some("  ")).unwrap();
+            open_in_gitk("/repo", None).unwrap();
+        }
+
+        let cmds = recorded.borrow();
+        assert_eq!(
+            cmds[0],
+            (
+                "gitk".into(),
+                vec!["--follow".into(), "--".into(), "src/main.rs".into()]
+            )
+        );
+        assert_eq!(cmds[1], ("gitk".into(), vec![]));
+        assert_eq!(cmds[2], ("gitk".into(), vec![]));
     }
 
     #[test]

@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+const openFilePathContextMenuMock = vi.fn();
+vi.mock('../js/branches-commits.js', () => ({
+  openFilePathContextMenu: (...args) => openFilePathContextMenuMock(...args),
+}));
+
 function setupSearchDom() {
   document.body.innerHTML = `
     <div id="gitTabSearch">
@@ -335,5 +340,52 @@ describe('search.js', () => {
     rejectSecond(new Error('stale error'));
     await Promise.all([p1, p2, p3]);
     expect(document.getElementById('searchResultsBody').textContent).toContain('No code matches found.');
+  });
+
+  it('opens file context menu on right-click in both file search and code search results', async () => {
+    const { initSearchHandlers, runRepoSearch, gitState } = await loadSearchModule(true);
+    gitState.repoRoot = '/repo';
+    initSearchHandlers();
+    document.getElementById('repoSearchInput').value = 'foo';
+
+    window.__TAURI__.core.invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'git_search_code') {
+        return {
+          files: [
+            {
+              path: 'src/app.js',
+              language: 'JavaScript',
+              matchCount: 1,
+              blocks: [{ lines: [{ lineNumber: 1, text: 'foo', isMatch: true }] }],
+            },
+          ],
+          totalFiles: 1,
+          totalMatches: 1,
+          durationMs: 2,
+          truncated: false,
+        };
+      }
+      return {
+        files: [{ path: 'src/utils.js', language: 'JavaScript' }],
+        totalCount: 1,
+        durationMs: 1,
+        truncated: false,
+      };
+    });
+
+    await runRepoSearch();
+
+    // Right-click on code search file header
+    const codeHeader = document.querySelector('.search-file-card-header[data-toggle-file]');
+    expect(codeHeader).not.toBeNull();
+    codeHeader.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 42, clientY: 84 }));
+    expect(openFilePathContextMenuMock).toHaveBeenCalledWith(42, 84, 'src/app.js');
+
+    // Switch to Files mode and right-click on a file row
+    document.querySelector('[data-search-mode="files"]').click();
+    const fileRow = document.querySelector('.search-file-row[data-path]');
+    expect(fileRow).not.toBeNull();
+    fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 }));
+    expect(openFilePathContextMenuMock).toHaveBeenCalledWith(100, 200, 'src/utils.js');
   });
 });
