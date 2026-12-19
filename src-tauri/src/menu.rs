@@ -1,9 +1,12 @@
 use tauri::{
-    menu::{AboutMetadataBuilder, Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder},
+    menu::{
+        AboutMetadataBuilder, Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu,
+        SubmenuBuilder,
+    },
     AppHandle, Emitter, Manager, Runtime,
 };
 
-pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
     let about_metadata = AboutMetadataBuilder::new()
         .name(Some("Git Studio"))
         .version(Some(env!("CARGO_PKG_VERSION")))
@@ -16,7 +19,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .credits(Some("Built with Rust and Tauri v2."))
         .build();
 
-    let app_menu = SubmenuBuilder::new(app, "Git Studio")
+    SubmenuBuilder::new(app, "Git Studio")
         .item(&PredefinedMenuItem::about(
             app,
             Some("About Git Studio"),
@@ -37,9 +40,11 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&PredefinedMenuItem::show_all(app, None)?)
         .separator()
         .item(&PredefinedMenuItem::quit(app, None)?)
-        .build()?;
+        .build()
+}
 
-    let file_menu = SubmenuBuilder::new(app, "File")
+fn build_file_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    SubmenuBuilder::new(app, "File")
         .item(
             &MenuItemBuilder::with_id("new-repository", "New Repository...")
                 .accelerator("CmdOrCtrl+N")
@@ -66,9 +71,11 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .accelerator("Alt+Shift+CmdOrCtrl+T")
                 .build(app)?,
         )
-        .build()?;
+        .build()
+}
 
-    let edit_menu = SubmenuBuilder::new(app, "Edit")
+fn build_edit_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    SubmenuBuilder::new(app, "Edit")
         .item(&PredefinedMenuItem::undo(app, None)?)
         .item(&PredefinedMenuItem::redo(app, None)?)
         .separator()
@@ -82,9 +89,11 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .accelerator("CmdOrCtrl+F")
                 .build(app)?,
         )
-        .build()?;
+        .build()
+}
 
-    let view_menu = SubmenuBuilder::new(app, "View")
+fn build_view_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    SubmenuBuilder::new(app, "View")
         .item(
             &MenuItemBuilder::with_id("show-changes", "Show Changes")
                 .accelerator("CmdOrCtrl+1")
@@ -176,9 +185,11 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .build(app)?,
         )
         .item(&PredefinedMenuItem::fullscreen(app, None)?)
-        .build()?;
+        .build()
+}
 
-    let repository_menu = SubmenuBuilder::new(app, "Repository")
+fn build_repo_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    SubmenuBuilder::new(app, "Repository")
         .item(
             &MenuItemBuilder::with_id("push", "Push")
                 .accelerator("CmdOrCtrl+P")
@@ -241,9 +252,11 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &MenuItemBuilder::with_id("repository-settings", "Repository Settings...")
                 .build(app)?,
         )
-        .build()?;
+        .build()
+}
 
-    let branch_menu = SubmenuBuilder::new(app, "Branch")
+fn build_branch_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    SubmenuBuilder::new(app, "Branch")
         .item(
             &MenuItemBuilder::with_id("new-branch", "New Branch...")
                 .accelerator("Shift+CmdOrCtrl+N")
@@ -323,9 +336,11 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 .accelerator("CmdOrCtrl+R")
                 .build(app)?,
         )
-        .build()?;
+        .build()
+}
 
-    let help_menu = SubmenuBuilder::new(app, "Help")
+fn build_help_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    SubmenuBuilder::new(app, "Help")
         .item(&MenuItemBuilder::with_id("report-issue", "Report Issue...").build(app)?)
         .item(
             &MenuItemBuilder::with_id("contact-github-support", "Contact GitHub Support...")
@@ -340,7 +355,17 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(
             &MenuItemBuilder::with_id("show-logs-in-finder", "Show Logs in Finder").build(app)?,
         )
-        .build()?;
+        .build()
+}
+
+pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let app_menu = build_app_menu(app)?;
+    let file_menu = build_file_menu(app)?;
+    let edit_menu = build_edit_menu(app)?;
+    let view_menu = build_view_menu(app)?;
+    let repository_menu = build_repo_menu(app)?;
+    let branch_menu = build_branch_menu(app)?;
+    let help_menu = build_help_menu(app)?;
 
     MenuBuilder::new(app)
         .items(&[

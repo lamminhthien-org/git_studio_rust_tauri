@@ -40,6 +40,14 @@ import { closeGhExploreModal } from './gh-explore.js';
 import { closeSearchableSelectPopup } from './searchable-select.js';
 import { activateRelativeTab, closeActiveTab, isPrTabActive, reopenClosedTab } from './tabs.js';
 
+async function runWithToast(fn, errorPrefix) {
+  try {
+    return await fn();
+  } catch (err) {
+    showToast(`${errorPrefix}: ${parseRustError(err).message}`);
+  }
+}
+
 // ---- Wire Events ----
 el.addLocalRepoBtn.onclick = handleAddLocalRepo;
 el.welcomeAddRepoBtn.onclick = handleAddLocalRepo;
@@ -568,23 +576,19 @@ el.deleteBranchConfirmBtn.onclick = () => withLoading(el.deleteBranchConfirmBtn,
     el.deleteBranchError.style.display = 'block';
   }
 });
-el.createBranchConfirmBtn.onclick = () => withLoading(el.createBranchConfirmBtn, async () => {
-  try {
-    const name = el.newBranchInput.value.trim();
-    await invoke('git_create_branch', {
-      repoPath: gitState.repoRoot,
-      name,
-      startPoint: el.newBranchBase.value,
-      checkout: true,
-    });
-    el.newBranchInput.value = '';
-    el.branchPanel.classList.remove('visible');
-    await refreshAllGit();
-    showToast('Created & checked out ' + name);
-  } catch (err) {
-    showToast('Branch error: ' + parseRustError(err).message);
-  }
-});
+el.createBranchConfirmBtn.onclick = () => withLoading(el.createBranchConfirmBtn, () => runWithToast(async () => {
+  const name = el.newBranchInput.value.trim();
+  await invoke('git_create_branch', {
+    repoPath: gitState.repoRoot,
+    name,
+    startPoint: el.newBranchBase.value,
+    checkout: true,
+  });
+  el.newBranchInput.value = '';
+  el.branchPanel.classList.remove('visible');
+  await refreshAllGit();
+  showToast('Created & checked out ' + name);
+}, 'Branch error'));
 
 el.rebaseOpenBtn.onclick = () => {
   el.branchPanel.classList.remove('visible');
@@ -825,35 +829,27 @@ el.publishBtn.onclick = () => withLoading(pushBtns(), () => doPushOrPublish());
 el.forcePushHeaderBtn.onclick = () => withLoading(pushBtns(), () => doPushOrPublish({ force: true }));
 el.forcePushBtn.onclick = () => withLoading(pushBtns(), () => doPushOrPublish({ force: true }));
 
-el.fetchBtn.onclick = () => withLoading(el.fetchBtn, async () => {
+el.fetchBtn.onclick = () => withLoading(el.fetchBtn, () => runWithToast(async () => {
   const active = getActiveRepo();
-  try {
-    await invoke('git_fetch_or_pull', {
-      repoPath: gitState.repoRoot,
-      action: 'fetch',
-      accountId: active ? active.accountId : null,
-    });
-    await refreshAllGit();
-    showToast('Fetched remotes');
-  } catch (err) {
-    showToast('Fetch failed: ' + parseRustError(err).message);
-  }
-});
+  await invoke('git_fetch_or_pull', {
+    repoPath: gitState.repoRoot,
+    action: 'fetch',
+    accountId: active ? active.accountId : null,
+  });
+  await refreshAllGit();
+  showToast('Fetched remotes');
+}, 'Fetch failed'));
 
-el.pullBtn.onclick = () => withLoading(el.pullBtn, async () => {
+el.pullBtn.onclick = () => withLoading(el.pullBtn, () => runWithToast(async () => {
   const active = getActiveRepo();
-  try {
-    await invoke('git_fetch_or_pull', {
-      repoPath: gitState.repoRoot,
-      action: 'pull',
-      accountId: active ? active.accountId : null,
-    });
-    await refreshAllGit();
-    showToast('Pulled latest changes');
-  } catch (err) {
-    showToast('Pull failed: ' + parseRustError(err).message);
-  }
-});
+  await invoke('git_fetch_or_pull', {
+    repoPath: gitState.repoRoot,
+    action: 'pull',
+    accountId: active ? active.accountId : null,
+  });
+  await refreshAllGit();
+  showToast('Pulled latest changes');
+}, 'Pull failed'));
 
 el.historyBranchSelect.onchange = () => refreshGitCommits().catch((e) => showToast(parseRustError(e).message));
 el.toggleSquashBtn.onclick = () => {

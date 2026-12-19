@@ -1018,13 +1018,11 @@ fn get_default_clone_dir() -> String {
 }
 
 fn percent_encode_component(input: &str) -> String {
-    input
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{:02X}", b),
+    url::form_urlencoded::byte_serialize(input.as_bytes())
+        .map(|chunk| match chunk {
+            "+" => "%20",
+            "%7E" => "~",
+            other => other,
         })
         .collect()
 }
@@ -1050,6 +1048,27 @@ fn build_pr_window_spec(
     (query, title)
 }
 
+fn open_webview_window(
+    app: &tauri::AppHandle,
+    label_prefix: &str,
+    query: String,
+    title: String,
+    inner_size: (f64, f64),
+    min_inner_size: (f64, f64),
+) -> Result<(), String> {
+    let ts = chrono::Utc::now().timestamp_millis();
+    let label = format!("{label_prefix}-{ts}");
+
+    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(query.into()))
+        .title(title)
+        .inner_size(inner_size.0, inner_size.1)
+        .min_inner_size(min_inner_size.0, min_inner_size.1)
+        .resizable(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn open_pr_window(
     app: tauri::AppHandle,
@@ -1057,21 +1076,8 @@ async fn open_pr_window(
     repo_name: Option<String>,
     pr_number: Option<u64>,
 ) -> Result<(), String> {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let label = format!("pr-{}", ts);
     let (query, title) = build_pr_window_spec(&repo_path, repo_name, pr_number);
-
-    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(query.into()))
-        .title(title)
-        .inner_size(980.0, 760.0)
-        .min_inner_size(640.0, 480.0)
-        .resizable(true)
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    open_webview_window(&app, "pr", query, title, (980.0, 760.0), (640.0, 480.0))
 }
 
 fn build_repo_window_spec(repo_id: &str, repo_name: Option<String>) -> (String, String) {
@@ -1090,21 +1096,8 @@ async fn open_repo_window(
     repo_id: String,
     repo_name: Option<String>,
 ) -> Result<(), String> {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let label = format!("repo-{}", ts);
     let (query, title) = build_repo_window_spec(&repo_id, repo_name);
-
-    tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(query.into()))
-        .title(title)
-        .inner_size(1200.0, 800.0)
-        .min_inner_size(800.0, 560.0)
-        .resizable(true)
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    open_webview_window(&app, "repo", query, title, (1200.0, 800.0), (800.0, 560.0))
 }
 
 #[tauri::command]

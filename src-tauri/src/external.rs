@@ -103,7 +103,14 @@ fn open_in_github_subpath_with_git(
     repo_path: &str,
     subpath: Option<&str>,
 ) -> Result<(), String> {
-    let out = Command::new(git_bin)
+    let mut cmd = if git_bin == "git" {
+        crate::git::git_command(None)
+    } else {
+        let mut c = Command::new(git_bin);
+        c.env("PATH", crate::git::enhanced_path());
+        c
+    };
+    let out = cmd
         .args(["-C", repo_path, "remote", "-v"])
         .output()
         .map_err(|e| format!("Failed to run git: {e}"))?;

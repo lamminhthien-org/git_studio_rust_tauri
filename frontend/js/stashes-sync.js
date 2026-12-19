@@ -9,6 +9,7 @@ import { refreshGitCommits } from './history-actions.js';
 import { closeConflictModal, openConflictModal, refreshConflictModal } from './conflicts.js';
 import { pollBranchCi } from './ci.js';
 import { refreshGitWorktrees } from './worktrees.js';
+import { registerRefreshAllGit } from './refresh-bus.js';
 
 let refreshGeneration = 0;
 let lastRefreshCompletedAt = 0;
@@ -324,6 +325,8 @@ function switchGitTab(tabName) {
     setTimeout(() => el.repoSearchInput.focus(), 0);
   }
 }
+
+registerRefreshAllGit(refreshAllGit);
 
 export {
   bumpRefreshGeneration,

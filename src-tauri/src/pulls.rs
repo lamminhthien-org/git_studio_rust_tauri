@@ -1,14 +1,12 @@
 //! GitHub pull request support: list, detail, comments, CI checks and merge.
 
-use crate::github::{api_base_url, normalize_host, shared_http_client};
+use crate::github::{api_base_url, github_request, normalize_host};
 #[cfg(not(test))]
 use crate::store::{get_token, load_state};
 #[cfg(test)]
 use tests::mock_store::{get_token, load_state};
-use reqwest::header::ACCEPT;
 use serde_json::{json, Value};
 use std::path::Path;
-use std::process::Command;
 
 struct Target {
     base: String,
@@ -26,11 +24,7 @@ impl Target {
         format!("https://{}/{}/{}{}", self.host, self.owner, self.repo, suffix)
     }
     fn request(&self, method: reqwest::Method, suffix: &str) -> reqwest::RequestBuilder {
-        shared_http_client()
-            .request(method, self.repo_url(suffix))
-            .header(ACCEPT, "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .bearer_auth(self.token.trim())
+        github_request(method, &self.repo_url(suffix), Some(&self.token))
     }
     fn get(&self, suffix: &str) -> reqwest::RequestBuilder {
         self.request(reqwest::Method::GET, suffix)
@@ -67,7 +61,7 @@ pub(crate) fn parse_remote(url: &str) -> Option<(String, String, String)> {
 }
 
 fn git_out(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").current_dir(root).args(args).output().ok()?;
+    let out = crate::git::git_command(Some(root)).args(args).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -614,6 +608,8 @@ pub async fn create(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::github::shared_http_client;
+    use std::process::Command;
     use crate::store::{AppStateData, GitHubAccount};
     use std::sync::{Arc, Mutex, OnceLock};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

@@ -213,14 +213,13 @@ function buildDiffLinesFragment(rows, start = 0, end = rows.length, filePath = '
   return frag;
 }
 
-function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '') {
-  const rows = parseUnifiedDiffLines(lines);
+function renderChunkedDiff(container, rows, { wrapperClass, unitLabel, buildFragment, shouldContinue }) {
   const total = rows.length;
   let rendered = Math.min(total, MAX_INITIAL_DIFF_LINES);
-  const linesWrap = document.createElement('div');
-  linesWrap.className = 'git-diff-lines';
-  linesWrap.appendChild(buildDiffLinesFragment(rows, 0, rendered, filePath));
-  container.appendChild(linesWrap);
+  const wrap = document.createElement('div');
+  wrap.className = wrapperClass;
+  wrap.appendChild(buildFragment(rows, 0, rendered));
+  container.appendChild(wrap);
 
   if (rendered >= total) return;
 
@@ -251,14 +250,14 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
       return;
     }
     const nextChunk = Math.min(MAX_INITIAL_DIFF_LINES, remaining);
-    info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' lines';
-    nextBtn.textContent = 'Show next ' + nextChunk.toLocaleString() + ' lines';
+    info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' ' + unitLabel;
+    nextBtn.textContent = 'Show next ' + nextChunk.toLocaleString() + ' ' + unitLabel;
   };
 
   nextBtn.onclick = () => {
     if (streaming) return;
     const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-    linesWrap.appendChild(buildDiffLinesFragment(rows, rendered, nextEnd, filePath));
+    wrap.appendChild(buildFragment(rows, rendered, nextEnd));
     rendered = nextEnd;
     updateBar();
   };
@@ -273,12 +272,12 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
     const pump = () => {
       if (!bar.isConnected || (shouldContinue && !shouldContinue())) return;
       const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-      linesWrap.appendChild(buildDiffLinesFragment(rows, rendered, nextEnd, filePath));
+      wrap.appendChild(buildFragment(rows, rendered, nextEnd));
       rendered = nextEnd;
       if (rendered >= total) {
         bar.remove();
       } else {
-        info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' lines…';
+        info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' ' + unitLabel + '…';
         requestAnimationFrame(pump);
       }
     };
@@ -291,6 +290,16 @@ function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '')
   bar.appendChild(actions);
   updateBar();
   container.appendChild(bar);
+}
+
+function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '') {
+  const rows = parseUnifiedDiffLines(lines);
+  renderChunkedDiff(container, rows, {
+    wrapperClass: 'git-diff-lines',
+    unitLabel: 'lines',
+    buildFragment: (r, start, end) => buildDiffLinesFragment(r, start, end, filePath),
+    shouldContinue,
+  });
 }
 
 function getMediaCategory(filePath) {
@@ -482,82 +491,12 @@ function buildSplitDiffFragment(rows, start = 0, end = rows.length, filePath = '
 
 function renderSplitDiffChunked(container, lines, shouldContinue, filePath = '') {
   const rows = parseSplitDiffRows(lines);
-  const total = rows.length;
-  let rendered = Math.min(total, MAX_INITIAL_DIFF_LINES);
-  const table = document.createElement('div');
-  table.className = 'git-diff-split-table';
-  table.appendChild(buildSplitDiffFragment(rows, 0, rendered, filePath));
-  container.appendChild(table);
-
-  if (rendered >= total) return;
-
-  const bar = document.createElement('div');
-  bar.className = 'git-diff-more-bar';
-
-  const info = document.createElement('span');
-  info.className = 'git-diff-more-info';
-
-  const actions = document.createElement('div');
-  actions.className = 'git-diff-more-actions';
-
-  const nextBtn = document.createElement('button');
-  nextBtn.type = 'button';
-  nextBtn.className = 'git-btn git-btn-sm';
-
-  const allBtn = document.createElement('button');
-  allBtn.type = 'button';
-  allBtn.className = 'git-btn git-btn-sm';
-  allBtn.textContent = 'Show all';
-
-  let streaming = false;
-
-  const updateBar = () => {
-    const remaining = total - rendered;
-    if (remaining <= 0) {
-      bar.remove();
-      return;
-    }
-    const nextChunk = Math.min(MAX_INITIAL_DIFF_LINES, remaining);
-    info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' rows';
-    nextBtn.textContent = 'Show next ' + nextChunk.toLocaleString() + ' rows';
-  };
-
-  nextBtn.onclick = () => {
-    if (streaming) return;
-    const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-    table.appendChild(buildSplitDiffFragment(rows, rendered, nextEnd, filePath));
-    rendered = nextEnd;
-    updateBar();
-  };
-
-  allBtn.onclick = () => {
-    if (streaming) return;
-    streaming = true;
-    nextBtn.disabled = true;
-    allBtn.disabled = true;
-    allBtn.textContent = 'Loading…';
-
-    const pump = () => {
-      if (!bar.isConnected || (shouldContinue && !shouldContinue())) return;
-      const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
-      table.appendChild(buildSplitDiffFragment(rows, rendered, nextEnd, filePath));
-      rendered = nextEnd;
-      if (rendered >= total) {
-        bar.remove();
-      } else {
-        info.textContent = 'Showing ' + rendered.toLocaleString() + ' of ' + total.toLocaleString() + ' rows…';
-        requestAnimationFrame(pump);
-      }
-    };
-    requestAnimationFrame(pump);
-  };
-
-  actions.appendChild(nextBtn);
-  actions.appendChild(allBtn);
-  bar.appendChild(info);
-  bar.appendChild(actions);
-  updateBar();
-  container.appendChild(bar);
+  renderChunkedDiff(container, rows, {
+    wrapperClass: 'git-diff-split-table',
+    unitLabel: 'rows',
+    buildFragment: (r, start, end) => buildSplitDiffFragment(r, start, end, filePath),
+    shouldContinue,
+  });
 }
 
 function renderDiffContentChunked(container, lines, shouldContinue, filePath = '') {

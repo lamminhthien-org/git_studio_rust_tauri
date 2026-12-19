@@ -102,16 +102,27 @@ pub fn shared_http_client() -> &'static reqwest::Client {
     })
 }
 
+pub(crate) fn github_request(
+    method: reqwest::Method,
+    url: &str,
+    token: Option<&str>,
+) -> reqwest::RequestBuilder {
+    let mut req = shared_http_client()
+        .request(method, url)
+        .header(ACCEPT, "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
+    if let Some(t) = token.map(str::trim).filter(|t| !t.is_empty()) {
+        req = req.bearer_auth(t);
+    }
+    req
+}
+
 fn github_api_request(
     method: reqwest::Method,
     url: String,
     token: &str,
 ) -> reqwest::RequestBuilder {
-    shared_http_client()
-        .request(method, url)
-        .header(ACCEPT, "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .bearer_auth(token.trim())
+    github_request(method, &url, Some(token))
 }
 
 async fn fetch_user_profile(
@@ -247,6 +258,7 @@ pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
 
     let discovered_tokens: Vec<(String, String)> = tokio::task::spawn_blocking(move || {
         let output = Command::new(&gh_exe)
+            .env("PATH", crate::git::enhanced_path())
             .args(["auth", "status"])
             .output()
             .map_err(|e| {
@@ -299,10 +311,12 @@ pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
         for (host, login) in discovered {
             // Try `gh auth token --hostname <host> --user <login>` first (gh >= 2.40 multi-account)
             let token_out = Command::new(&gh_exe)
+                .env("PATH", crate::git::enhanced_path())
                 .args(["auth", "token", "--hostname", &host, "--user", &login])
                 .output()
                 .or_else(|_| {
                     Command::new(&gh_exe)
+                        .env("PATH", crate::git::enhanced_path())
                         .args(["auth", "token", "--hostname", &host])
                         .output()
                 });
@@ -314,6 +328,7 @@ pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
                 _ => {
                     // Fallback without --user
                     match Command::new(&gh_exe)
+                        .env("PATH", crate::git::enhanced_path())
                         .args(["auth", "token", "--hostname", &host])
                         .output()
                     {
@@ -690,16 +705,7 @@ pub fn build_github_search_query(params: &GitHubSearchParams) -> String {
 }
 
 fn github_optional_get(url: &str, token: Option<&str>) -> reqwest::RequestBuilder {
-    let client = reqwest::Client::new();
-    let mut req = client
-        .get(url)
-        .header(reqwest::header::USER_AGENT, "git-studio-mac")
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
-    if let Some(t) = token.filter(|t| !t.trim().is_empty()) {
-        req = req.bearer_auth(t);
-    }
-    req
+    github_request(reqwest::Method::GET, url, token)
 }
 
 async fn resolve_optional_auth(account_id: Option<String>) -> (String, Option<String>) {

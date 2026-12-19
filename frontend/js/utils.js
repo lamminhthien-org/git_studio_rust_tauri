@@ -69,4 +69,12 @@ function clampZoom(value) {
   return Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, num)) * 100) / 100;
 }
 
-export { ZOOM_STEP, clampZoom, debounce, escapeHtml, invoke, openFolderDialog, openUrlInBrowser, parseRustError, showToast };
+async function runWithToast(fn, errorPrefix) {
+  try {
+    return await fn();
+  } catch (err) {
+    showToast(`${errorPrefix}: ${parseRustError(err).message}`);
+  }
+}
+
+export { ZOOM_STEP, clampZoom, debounce, escapeHtml, invoke, openFolderDialog, openUrlInBrowser, parseRustError, runWithToast, showToast };

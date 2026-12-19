@@ -1,0 +1,65 @@
+mod branches;
+mod commits;
+mod config;
+mod exec;
+mod history;
+mod remote;
+mod search;
+mod stash;
+mod status;
+#[cfg(test)]
+mod tests;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitErrorPayload {
+    pub message: String,
+    pub has_conflicts: bool,
+    pub operation: Option<String>,
+}
+
+impl GitErrorPayload {
+    pub fn plain(msg: impl Into<String>) -> String {
+        serde_json::to_string(&Self {
+            message: msg.into(),
+            has_conflicts: false,
+            operation: None,
+        })
+        .unwrap_or_else(|_| "{\"message\":\"Git error\"}".to_string())
+    }
+
+    pub fn conflict(msg: impl Into<String>, op: &str) -> String {
+        serde_json::to_string(&Self {
+            message: msg.into(),
+            has_conflicts: true,
+            operation: Some(op.to_string()),
+        })
+        .unwrap_or_else(|_| "{\"message\":\"Conflict detected\",\"hasConflicts\":true}".to_string())
+    }
+}
+
+#[derive(Default)]
+pub struct GitRunOptions {
+    pub skip_husky: bool,
+    pub git_editor_true: bool,
+    pub account_id: Option<String>,
+    pub no_optional_locks: bool,
+}
+
+pub struct GitCommandOutput {
+    pub stdout: String,
+    pub truncated: bool,
+}
+
+pub use branches::*;
+pub use commits::*;
+pub use config::*;
+pub(crate) use exec::{enhanced_path, git_command};
+pub use exec::{resolve_repo_root, run_git, run_git_bounded};
+pub use history::*;
+pub use remote::*;
+pub use search::*;
+pub use stash::*;
+pub use status::*;
