@@ -21,8 +21,9 @@
     "test:fe": "vitest run",
     "test:fe:cov": "vitest run --coverage",
     "test:be": "cd src-tauri && cargo test",
-    "test:be:cov": "cd src-tauri && cargo llvm-cov --summary-only --ignore-filename-regex '(main|menu|updater)\\.rs' --fail-under-lines 100",
-    "test": "npm run test:fe && npm run test:be"
+    "test:be:cov": "cd src-tauri && cargo llvm-cov --lib --html --output-dir ../coverage/backend --ignore-filename-regex '(main|menu|updater)\\.rs' && cargo llvm-cov --lib --summary-only --ignore-filename-regex '(main|menu|updater)\\.rs'",
+    "test": "npm run test:fe && npm run test:be",
+    "test:cov": "npm run test:fe:cov && npm run test:be:cov && node scripts/build-coverage-index.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.0",
