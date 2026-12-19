@@ -8,6 +8,7 @@ import {
   openFolderDialog,
   openUrlInBrowser,
   parseRustError,
+  runWithToast,
   showToast,
 } from '../js/utils.js';
 
@@ -180,6 +181,25 @@ describe('utils', () => {
       expect(clampZoom(0.1)).toBe(0.5);
       expect(clampZoom(5.0)).toBe(2.5);
       expect(clampZoom(1.236)).toBe(1.24);
+    });
+  });
+
+  describe('runWithToast', () => {
+    it('returns resolved value on success', async () => {
+      const result = await runWithToast(async () => 'ok', 'Failed');
+      expect(result).toBe('ok');
+    });
+
+    it('shows toast with parsed error message on failure', async () => {
+      const toast = document.createElement('div');
+      toast.id = 'toast';
+      document.body.appendChild(toast);
+
+      const result = await runWithToast(async () => {
+        throw new Error('kaboom');
+      }, 'Operation failed');
+      expect(result).toBeUndefined();
+      expect(toast.textContent).toBe('Operation failed: kaboom');
     });
   });
 });

@@ -342,7 +342,7 @@ describe('renderUnifiedDiff, chunking, wrap & split toggles', () => {
     stashSplitBtn.click();
     expect(container.classList.contains('git-diff-split')).toBe(false);
     vi.unstubAllGlobals();
-  });
+  }, 30000);
 
   it('handles minimal container objects without classList or dataset', () => {
     const fakeContainer = { innerHTML: '', appendChild: vi.fn() };

@@ -33,6 +33,7 @@ jobs:
 
       - name: Run Frontend Tests & Coverage
         run: |
+          set -o pipefail
           npm run test:fe:cov | tee fe-coverage.txt
 
       - name: Setup Rust & llvm-tools
@@ -50,6 +51,7 @@ jobs:
 
       - name: Run Backend Tests & Coverage
         run: |
+          set -o pipefail
           npm run test:be:cov | tee be-coverage.txt
 
       - name: Build Combined Coverage Landing Page
