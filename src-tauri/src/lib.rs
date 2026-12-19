@@ -752,6 +752,19 @@ async fn git_worktree_add(
 }
 
 #[tauri::command]
+async fn git_worktree_rename_branch(
+    repo_path: String,
+    old_branch: String,
+    new_branch: String,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        git::rename_worktree_branch(Path::new(&repo_path), &old_branch, &new_branch)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
 async fn git_worktree_move(
     repo_path: String,
     path: String,
@@ -1271,6 +1284,7 @@ pub fn run() {
             git_worktrees,
             git_worktree_add,
             git_worktree_move,
+            git_worktree_rename_branch,
             git_worktree_lock,
             git_worktree_remove,
             git_stash_diff,

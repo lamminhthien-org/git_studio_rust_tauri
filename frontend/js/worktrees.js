@@ -193,6 +193,17 @@ function renderWorktreeActions(wt) {
     return b;
   };
   if (!wt.isMain) {
+    if (wt.branch) {
+      mk('Rename', () =>
+        showForm('Rename branch', [{ name: 'name', label: 'New name', value: wt.branch }], 'Rename', (v) =>
+          runWorktreeOp(
+            'git_worktree_rename_branch',
+            { oldBranch: wt.branch, newBranch: v.name },
+            'Branch renamed',
+          ),
+        ),
+      );
+    }
     mk('Move', () =>
       showForm('Move worktree', [{ name: 'newPath', label: 'New path', value: wt.path }], 'Move', (v) =>
         runWorktreeOp('git_worktree_move', { path: wt.path, newPath: v.newPath }, 'Worktree moved'),

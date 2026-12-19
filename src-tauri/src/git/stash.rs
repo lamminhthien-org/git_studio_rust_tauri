@@ -142,6 +142,19 @@ pub fn add_worktree(
     Ok(())
 }
 
+pub fn rename_worktree_branch(repo_root: &Path, old: &str, new: &str) -> Result<(), String> {
+    let new = new.trim();
+    if new.is_empty() {
+        return Err("New branch name is required".to_string());
+    }
+    run_git(
+        &["branch", "-m", old, new],
+        repo_root,
+        &GitRunOptions::default(),
+    )?;
+    Ok(())
+}
+
 pub fn move_worktree(repo_root: &Path, path: &str, new_path: &str) -> Result<(), String> {
     if new_path.trim().is_empty() {
         return Err("New path is required".to_string());
