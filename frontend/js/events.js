@@ -13,7 +13,7 @@ import {
   switchRepoSettingsTab,
   withLoading,
 } from './repository.js';
-import { closeAccountsModal, openAccountsModal, renderAccountsList, setAccountLoginMode } from './accounts.js';
+import { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, setAccountLoginMode } from './accounts.js';
 import { closeCloneModal, loadCloneGithubRepos, openCloneModal, renderCloneGithubRepoList, setCloneMode } from './clone.js';
 import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
 import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './history-actions.js';
@@ -187,6 +187,52 @@ el.patLoginBtn.onclick = () => withLoading(el.patLoginBtn, async () => {
 document.querySelectorAll('[data-acct-tab]').forEach((btn) => {
   btn.onclick = () => setAccountLoginMode(btn.getAttribute('data-acct-tab'));
 });
+
+if (el.sshGenerateKeyBtn) {
+  el.sshGenerateKeyBtn.onclick = () => withLoading(el.sshGenerateKeyBtn, async () => {
+    const name = el.sshKeyNameInput ? el.sshKeyNameInput.value.trim() : '';
+    if (!name) {
+      showToast('Please enter a name for the SSH key');
+      return;
+    }
+    el.sshGenerateKeyBtn.disabled = true;
+    el.sshGenerateKeyBtn.textContent = 'Generating...';
+    try {
+      const generated = await invoke('github_generate_ssh_key', { name, comment: null });
+      if (el.sshKeyPathInput) el.sshKeyPathInput.value = generated.privateKeyPath;
+      if (el.sshPublicKeyOutput) el.sshPublicKeyOutput.value = generated.publicKey;
+      if (el.sshGeneratedKeyBox) el.sshGeneratedKeyBox.classList.remove('hidden');
+      loadSshKeySuggestions().catch(() => {});
+      showToast('SSH key generated. Add the public key to GitHub, then sign in.');
+    } catch (err) {
+      showToast(parseRustError(err).message);
+    } finally {
+      el.sshGenerateKeyBtn.disabled = false;
+      el.sshGenerateKeyBtn.textContent = 'Generate SSH Key';
+    }
+  });
+}
+
+if (el.sshCopyPubKeyBtn) {
+  el.sshCopyPubKeyBtn.onclick = async () => {
+    const pubKey = el.sshPublicKeyOutput ? el.sshPublicKeyOutput.value.trim() : '';
+    if (!pubKey) return;
+    try {
+      await navigator.clipboard.writeText(pubKey);
+      showToast('Public key copied to clipboard');
+    } catch {
+      showToast('Failed to copy public key');
+    }
+  };
+}
+
+if (el.sshOpenGithubSettingsBtn) {
+  el.sshOpenGithubSettingsBtn.onclick = () => {
+    const rawHost = el.sshHostInput ? el.sshHostInput.value.trim() : '';
+    const host = rawHost.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'github.com';
+    openUrlInBrowser('https://' + host + '/settings/ssh/new');
+  };
+}
 
 if (el.sshLoginBtn) {
   el.sshLoginBtn.onclick = () => withLoading(el.sshLoginBtn, async () => {

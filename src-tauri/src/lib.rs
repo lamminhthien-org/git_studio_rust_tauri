@@ -293,6 +293,14 @@ fn github_list_ssh_keys() -> Vec<String> {
 }
 
 #[tauri::command]
+async fn github_generate_ssh_key(
+    name: String,
+    comment: Option<String>,
+) -> Result<github::GeneratedSshKey, String> {
+    github::generate_ssh_key(name, comment).await
+}
+
+#[tauri::command]
 async fn github_import_gh_cli() -> Result<Vec<GitHubAccount>, String> {
     github::import_gh_cli_accounts().await
 }
@@ -1285,6 +1293,7 @@ pub fn run() {
             github_login_pat,
             github_login_ssh,
             github_list_ssh_keys,
+            github_generate_ssh_key,
             github_import_gh_cli,
             github_remove_account,
             github_set_default_account,

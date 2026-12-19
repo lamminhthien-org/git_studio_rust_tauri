@@ -102,4 +102,4 @@ function renderAccountsList() {
   });
 }
 
-export { closeAccountsModal, openAccountsModal, renderAccountsList, setAccountLoginMode };
+export { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, setAccountLoginMode };

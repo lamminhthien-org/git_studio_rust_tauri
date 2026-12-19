@@ -527,6 +527,21 @@
               <input id="sshHostInput" class="git-input" value="github.com" placeholder="github.com or github.company.com" />
             </div>
             <div class="form-row">
+              <label>Generate New SSH Key (optional)</label>
+              <div class="form-row-inline">
+                <input id="sshKeyNameInput" class="git-input" style="flex:1" placeholder="e.g. id_ed25519_github" autocomplete="off" />
+                <button id="sshGenerateKeyBtn" type="button" class="ghd-btn">Generate SSH Key</button>
+              </div>
+            </div>
+            <div id="sshGeneratedKeyBox" class="ssh-gen-box hidden">
+              <label style="font-size:11.5px;color:var(--muted);font-weight:500">Public Key (add this to your GitHub account)</label>
+              <textarea id="sshPublicKeyOutput" class="git-input ssh-pubkey-output" readonly rows="2"></textarea>
+              <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+                <button id="sshCopyPubKeyBtn" type="button" class="ghd-btn ghd-btn-sm">Copy Public Key</button>
+                <button id="sshOpenGithubSettingsBtn" type="button" class="ghd-btn ghd-btn-sm">Add SSH Key on GitHub</button>
+              </div>
+            </div>
+            <div class="form-row">
               <label>SSH Private Key Path</label>
               <input id="sshKeyPathInput" class="git-input" list="sshKeySuggestions" placeholder="~/.ssh/id_ed25519" autocomplete="off" />
               <datalist id="sshKeySuggestions"></datalist>

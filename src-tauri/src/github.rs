@@ -292,6 +292,115 @@ pub(crate) fn parse_ssh_auth_username(output: &str) -> Option<String> {
     None
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneratedSshKey {
+    pub private_key_path: String,
+    pub public_key_path: String,
+    pub public_key: String,
+}
+
+pub(crate) fn validate_ssh_key_name(name: &str) -> Result<String, String> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err("SSH key name is required.".to_string());
+    }
+    if clean == "." || clean == ".." || clean.starts_with('.') {
+        return Err("SSH key name cannot start with '.'.".to_string());
+    }
+    if !clean
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+    {
+        return Err(
+            "SSH key name can only contain letters, numbers, '-', '_', and '.'.".to_string(),
+        );
+    }
+    Ok(clean.to_string())
+}
+
+pub(crate) async fn generate_ssh_key_in_dir(
+    ssh_dir: std::path::PathBuf,
+    name: String,
+    comment: Option<String>,
+) -> Result<GeneratedSshKey, String> {
+    let clean_name = validate_ssh_key_name(&name)?;
+    let key_comment = comment
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| clean_name.clone());
+
+    tokio::task::spawn_blocking(move || {
+        if !ssh_dir.exists() {
+            std::fs::create_dir_all(&ssh_dir)
+                .map_err(|e| format!("Failed to create {}: {e}", ssh_dir.display()))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&ssh_dir, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+
+        let private_path = ssh_dir.join(&clean_name);
+        let public_path = ssh_dir.join(format!("{clean_name}.pub"));
+        if private_path.exists() || public_path.exists() {
+            return Err(format!(
+                "SSH key '{}' already exists at {}. Choose a different name.",
+                clean_name,
+                private_path.display()
+            ));
+        }
+
+        let private_str = private_path.to_string_lossy().to_string();
+        let output = Command::new("ssh-keygen")
+            .env("PATH", crate::git::enhanced_path())
+            .args([
+                "-t",
+                "ed25519",
+                "-f",
+                &private_str,
+                "-N",
+                "",
+                "-C",
+                &key_comment,
+            ])
+            .output()
+            .map_err(|e| format!("Failed to run ssh-keygen: {e}"))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let detail = if !stderr.is_empty() { stderr } else { stdout };
+            return Err(if detail.is_empty() {
+                "ssh-keygen failed to generate SSH key.".to_string()
+            } else {
+                format!("ssh-keygen failed: {detail}")
+            });
+        }
+
+        let public_key = std::fs::read_to_string(&public_path)
+            .map_err(|e| format!("Failed to read generated public key: {e}"))?
+            .trim()
+            .to_string();
+
+        Ok(GeneratedSshKey {
+            private_key_path: private_str,
+            public_key_path: public_path.to_string_lossy().to_string(),
+            public_key,
+        })
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+pub async fn generate_ssh_key(
+    name: String,
+    comment: Option<String>,
+) -> Result<GeneratedSshKey, String> {
+    let home = dirs::home_dir().ok_or_else(|| "Could not determine home directory.".to_string())?;
+    generate_ssh_key_in_dir(home.join(".ssh"), name, comment).await
+}
+
 /// Discover private SSH keys in `~/.ssh` (excluding `.pub`, `known_hosts`, `config`, `authorized_keys`).
 pub fn list_ssh_keys() -> Vec<String> {
     let Some(home) = dirs::home_dir() else {
@@ -1736,5 +1845,48 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err2.contains("not found"));
+    }
+
+    #[test]
+    fn validate_ssh_key_name_checks_characters() {
+        assert_eq!(validate_ssh_key_name(" id_ed25519_work ").unwrap(), "id_ed25519_work");
+        assert!(validate_ssh_key_name("   ").is_err());
+        assert!(validate_ssh_key_name("../bad").is_err());
+        assert!(validate_ssh_key_name(".hidden").is_err());
+        assert!(validate_ssh_key_name("bad/name").is_err());
+        assert!(validate_ssh_key_name("bad name").is_err());
+    }
+
+    #[tokio::test]
+    async fn generate_ssh_key_in_dir_creates_keypair_and_prevents_overwrite() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "git_studio_ssh_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let ssh_dir = base_dir.join(".ssh");
+        let generated = generate_ssh_key_in_dir(
+            ssh_dir.clone(),
+            "test_git_studio_key".into(),
+            Some("test@example.com".into()),
+        )
+        .await
+        .unwrap();
+
+        assert!(std::path::Path::new(&generated.private_key_path).is_file());
+        assert!(std::path::Path::new(&generated.public_key_path).is_file());
+        assert!(generated.public_key.starts_with("ssh-ed25519 "));
+        assert!(generated.public_key.contains("test@example.com"));
+
+        // Second generation with same name should fail instead of overwriting
+        let dup = generate_ssh_key_in_dir(ssh_dir, "test_git_studio_key".into(), None)
+            .await
+            .unwrap_err();
+        assert!(dup.contains("already exists"));
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }
