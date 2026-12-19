@@ -36,7 +36,7 @@
       <sub><b>Commit History, Cherry-pick & Squash</b></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/stashes.png" alt="Stashes Manager" />
+      <img src="docs/screenshots/stashes.jpg" alt="Stashes Manager" />
       <br />
       <sub><b>Stashes Manager</b></sub>
     </td>
@@ -75,6 +75,25 @@
       <img src="docs/screenshots/welcome.png" alt="Welcome & Repository Manager" />
       <br />
       <sub><b>Welcome & Standalone Repository Manager</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/worktrees.jpg" alt="Worktrees Manager" />
+      <br />
+      <sub><b>Worktrees Manager</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/search.jpg" alt="Repository Code Search" />
+      <br />
+      <sub><b>Repository Code Search</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/gitk.jpg" alt="Per-file History with gitk" />
+      <br />
+      <sub><b>Per-file History with gitk</b></sub>
     </td>
   </tr>
 </table>
