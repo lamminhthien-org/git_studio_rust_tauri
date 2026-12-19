@@ -242,4 +242,36 @@ describe('main.js', () => {
     await bootWithSearch('/');
     expect(mockShowToast).toHaveBeenCalledWith('Init error: boot boom');
   });
+
+  it('syncs repositories when repositories-changed event fires from another window', async () => {
+    let handler = null;
+    window.__TAURI__ = {
+      event: {
+        listen: vi.fn((eventName, cb) => {
+          if (eventName === 'repositories-changed') handler = cb;
+          return Promise.resolve(() => {});
+        }),
+      },
+    };
+    try {
+      await bootWithSearch('/');
+      expect(typeof handler).toBe('function');
+
+      mockApplyAppState.mockClear();
+      mockSyncActiveRepoView.mockClear();
+      const clonedRepo = { id: 'r3', name: 'Gamma', path: '/gamma' };
+      mockInvoke.mockResolvedValueOnce({
+        repositories: [clonedRepo, ...mockAppState.repositories],
+        activeRepoId: 'r3',
+      });
+
+      await handler({ payload: clonedRepo });
+      expect(mockApplyAppState).toHaveBeenCalledWith(
+        expect.objectContaining({ activeRepoId: 'r3' })
+      );
+      expect(mockSyncActiveRepoView).toHaveBeenCalled();
+    } finally {
+      delete window.__TAURI__;
+    }
+  });
 });

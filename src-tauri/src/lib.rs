@@ -16,7 +16,7 @@ use github::RemoteRepo;
 use serde::Serialize;
 use std::path::Path;
 use store::{load_state, now_iso, save_state, AppStateData, GitHubAccount, SavedRepo};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 fn resolve_window_theme(theme: &str) -> Option<tauri::Theme> {
     match theme {
@@ -203,17 +203,20 @@ async fn bind_repo_account(
 
 #[tauri::command]
 async fn clone_repository(
+    app: tauri::AppHandle,
     url: String,
     parent_dir: String,
     folder_name: String,
     account_id: Option<String>,
     configure_identity: bool,
 ) -> Result<SavedRepo, String> {
-    tokio::task::spawn_blocking(move || {
+    let saved = tokio::task::spawn_blocking(move || {
         git::clone_repository(&url, &parent_dir, &folder_name, account_id, configure_identity)
     })
     .await
-    .map_err(|e| format!("Clone task failed: {e}"))?
+    .map_err(|e| format!("Clone task failed: {e}"))??;
+    let _ = app.emit("repositories-changed", &saved);
+    Ok(saved)
 }
 
 // ---- GitHub Multi-Account Commands ----

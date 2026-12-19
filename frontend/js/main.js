@@ -122,6 +122,27 @@ initSearchHandlers();
       await syncActiveRepoView();
     }
     initAutoUpdater();
+    const tauriListen = window.__TAURI__?.event?.listen;
+    if (tauriListen) {
+      Promise.resolve(
+        tauriListen('repositories-changed', async (event) => {
+          try {
+            const saved = event?.payload;
+            const prevActiveId = appState.activeRepoId;
+            const hadRepo = Boolean(saved?.id && appState.repositories.some((r) => r.id === saved.id));
+            const state = await invoke('get_app_state');
+            applyAppState(state);
+            if (!standaloneWindow && (!hadRepo || prevActiveId !== appState.activeRepoId)) {
+              await syncActiveRepoView();
+              const activeRepo = appState.repositories.find((r) => r.id === appState.activeRepoId);
+              if (activeRepo && isFeatureEnabled('tabs')) {
+                await openRepoTab(activeRepo);
+              }
+            }
+          } catch {}
+        })
+      ).catch(() => {});
+    }
   } catch (err) {
     showToast('Init error: ' + parseRustError(err).message);
   }

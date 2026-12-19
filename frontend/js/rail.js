@@ -60,12 +60,6 @@ let railRepoActionInFlight = false;
 function renderRail() {
   const accts = appState.accounts;
   el.accountsCountBadge.textContent = accts.length ? String(accts.length) : '0';
-  if (accts.length) {
-    const def = getAccountById(appState.defaultAccountId) || accts[0];
-    el.railAccountSummary.textContent = `Signed in: @${def.login}` + (accts.length > 1 ? ` (+${accts.length - 1} more)` : '');
-  } else {
-    el.railAccountSummary.textContent = 'No GitHub accounts signed in';
-  }
 
   const query = (appState.repoFilter || '').trim().toLowerCase();
   const filtered = appState.repositories.filter(

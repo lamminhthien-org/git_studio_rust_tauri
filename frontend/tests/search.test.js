@@ -397,4 +397,48 @@ describe('search.js', () => {
     expect(openFilePathContextMenuMock).not.toHaveBeenCalled();
     expect(runRepoSearch).toBeTypeOf('function');
   });
+
+  it('applies syntax highlighting to code search results alongside match highlights', async () => {
+    const { initSearchHandlers, runRepoSearch, gitState } = await loadSearchModule(true);
+    gitState.repoRoot = '/repo';
+    initSearchHandlers();
+    document.getElementById('repoSearchInput').value = 'fn main';
+
+    window.__TAURI__.core.invoke.mockImplementation(async (cmd) => {
+      if (cmd === 'git_search_code') {
+        return {
+          files: [
+            {
+              path: 'src/main.rs',
+              language: 'Rust',
+              matchCount: 1,
+              blocks: [
+                {
+                  lines: [
+                    { lineNumber: 1, text: 'fn main() {', isMatch: true },
+                    { lineNumber: 2, text: '  let x = 42;', isMatch: false },
+                  ],
+                },
+              ],
+            },
+          ],
+          totalFiles: 1,
+          totalMatches: 1,
+          durationMs: 1,
+          truncated: false,
+        };
+      }
+      return { files: [], totalCount: 0 };
+    });
+
+    await runRepoSearch();
+
+    const html = document.getElementById('searchResultsBody').innerHTML;
+    // Match spanning across keyword (`fn`), space, and function (`main`) preserves both syntax and match highlights
+    expect(html).toContain('<span class="syn-keyword"><mark class="search-match">fn</mark></span>');
+    expect(html).toContain('<span class="syn-function"><mark class="search-match">main</mark></span>');
+    // Non-match context line also gets syntax highlighting
+    expect(html).toContain('<span class="syn-keyword">let</span>');
+    expect(html).toContain('<span class="syn-number">42</span>');
+  });
 });

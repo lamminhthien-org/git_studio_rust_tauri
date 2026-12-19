@@ -235,7 +235,9 @@ el.cloneConfirmBtn.onclick = () => withLoading(el.cloneConfirmBtn, async () => {
     const state = await invoke('get_app_state');
     applyAppState(state);
     closeCloneModal();
-    await syncActiveRepoView();
+    if (!document.body.classList.contains('explore-standalone-window')) {
+      await syncActiveRepoView();
+    }
     showToast('Cloned ' + saved.name);
   } catch (err) {
     el.cloneStatusText.textContent = '';

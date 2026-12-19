@@ -7,7 +7,6 @@ const el = {
   repoList: document.getElementById('repoList'),
   repoFilterInput: document.getElementById('repoFilterInput'),
   accountsCountBadge: document.getElementById('accountsCountBadge'),
-  railAccountSummary: document.getElementById('railAccountSummary'),
   addLocalRepoBtn: document.getElementById('addLocalRepoBtn'),
   openCloneModalBtn: document.getElementById('openCloneModalBtn'),
   openAccountsBtn: document.getElementById('openAccountsBtn'),

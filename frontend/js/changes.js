@@ -39,7 +39,7 @@ function renderCredentialsBanner(cred) {
   if (sig === lastCredSig) return;
   lastCredSig = sig;
 
-  const identity = [cred.userName, cred.userEmail ? '<' + cred.userEmail + '>' : ''].filter(Boolean).join(' ');
+  const identity = cred.userName || '';
 
   el.credBar.className = bound ? 'git-cred-bar ok' : 'git-cred-bar warn';
   const accountOptions = [

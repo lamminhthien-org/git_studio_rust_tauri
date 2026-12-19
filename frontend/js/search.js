@@ -2,6 +2,7 @@ import { escapeHtml, invoke, parseRustError } from './utils.js';
 import { gitState } from './state.js';
 import { el } from './dom.js';
 import { openFilePathContextMenu } from './branches-commits.js';
+import { detectLanguage, tokenizeCodeLine, highlightCodeLine } from './syntax.js';
 
 const LANGUAGE_COLORS = {
   Rust: '#dea584',
@@ -53,28 +54,99 @@ function getTopDirectory(filePath) {
   return filePath.slice(0, idx + 1);
 }
 
-function highlightMatchInLine(text, query, caseSensitive, useRegex) {
+function getMatchRanges(text, query, caseSensitive, useRegex) {
+  if (!query) return [];
   try {
     const flags = caseSensitive ? 'g' : 'gi';
     const pattern = useRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(pattern, flags);
-    let result = '';
-    let lastIndex = 0;
+    const ranges = [];
     let match;
     while ((match = regex.exec(text)) !== null) {
       if (match[0].length === 0) {
         regex.lastIndex += 1;
         continue;
       }
-      result += escapeHtml(text.slice(lastIndex, match.index));
-      result += `<mark class="search-match">${escapeHtml(match[0])}</mark>`;
-      lastIndex = match.index + match[0].length;
+      ranges.push({ start: match.index, end: match.index + match[0].length });
     }
-    result += escapeHtml(text.slice(lastIndex));
-    return result;
+    return ranges;
   } catch {
-    return escapeHtml(text);
+    return [];
   }
+}
+
+function highlightMatchInLine(text, query, caseSensitive, useRegex) {
+  const ranges = getMatchRanges(text, query, caseSensitive, useRegex);
+  if (!ranges.length) return escapeHtml(text);
+  let result = '';
+  let lastIndex = 0;
+  for (const r of ranges) {
+    result += escapeHtml(text.slice(lastIndex, r.start));
+    result += `<mark class="search-match">${escapeHtml(text.slice(r.start, r.end))}</mark>`;
+    lastIndex = r.end;
+  }
+  result += escapeHtml(text.slice(lastIndex));
+  return result;
+}
+
+function highlightSyntaxAndMatches(text, lang, query, caseSensitive, useRegex) {
+  if (!text) return '';
+  if (text.length > 2000) {
+    return highlightMatchInLine(text, query, caseSensitive, useRegex);
+  }
+  const ranges = getMatchRanges(text, query, caseSensitive, useRegex);
+  if (!ranges.length) return highlightCodeLine(text, lang);
+
+  const tokens = tokenizeCodeLine(text, lang);
+  let html = '';
+  let pos = 0;
+  let rangeIdx = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    const tStart = pos;
+    const tEnd = pos + t.text.length;
+    pos = tEnd;
+
+    while (rangeIdx < ranges.length && ranges[rangeIdx].end <= tStart) {
+      rangeIdx++;
+    }
+
+    let inner = '';
+    if (rangeIdx >= ranges.length || ranges[rangeIdx].start >= tEnd) {
+      inner = escapeHtml(t.text);
+    } else {
+      let cur = tStart;
+      let rIdx = rangeIdx;
+      while (rIdx < ranges.length && ranges[rIdx].start < tEnd) {
+        const mStart = Math.max(cur, ranges[rIdx].start);
+        const mEnd = Math.min(tEnd, ranges[rIdx].end);
+        if (mStart > cur) {
+          inner += escapeHtml(text.slice(cur, mStart));
+        }
+        if (mEnd > mStart) {
+          inner += `<mark class="search-match">${escapeHtml(text.slice(mStart, mEnd))}</mark>`;
+        }
+        cur = mEnd;
+        if (ranges[rIdx].end <= tEnd) {
+          rIdx++;
+        } else {
+          break;
+        }
+      }
+      if (cur < tEnd) {
+        inner += escapeHtml(text.slice(cur, tEnd));
+      }
+    }
+
+    if (t.type === 'plain') {
+      html += inner;
+    } else {
+      html += `<span class="syn-${t.type}">${inner}</span>`;
+    }
+  }
+
+  return html;
 }
 
 function getFilteredCodeFiles() {
@@ -210,6 +282,7 @@ function renderCodeResults() {
       const visibleBlocks = isExpanded ? file.blocks : file.blocks.slice(0, 1);
       const hiddenBlocksCount = file.blocks.length - visibleBlocks.length;
       const color = getLanguageColor(file.language);
+      const lang = detectLanguage(file.path);
 
       const blocksHtml = isCollapsed
         ? ''
@@ -219,8 +292,8 @@ function renderCodeResults() {
                 .map((line) => {
                   const rowClass = line.isMatch ? 'search-code-line is-match' : 'search-code-line';
                   const contentHtml = line.isMatch
-                    ? highlightMatchInLine(line.text, searchState.query, searchState.caseSensitive, searchState.useRegex)
-                    : escapeHtml(line.text);
+                    ? highlightSyntaxAndMatches(line.text, lang, searchState.query, searchState.caseSensitive, searchState.useRegex)
+                    : highlightCodeLine(line.text, lang);
                   return `<div class="${rowClass}">` +
                     `<span class="search-line-num">${line.lineNumber}</span>` +
                     `<span class="search-line-code">${contentHtml}</span>` +

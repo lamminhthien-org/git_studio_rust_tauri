@@ -1,10 +1,17 @@
-# Release v1.1.6
+# Release v1.1.7
 
 ## What's New
-- **History Media Previews**: Render image and media previews in History commit diffs.
-- **Worktree Rename**: Added support for renaming git worktrees.
+- **Syntax Highlighting in Code Search**: Added syntax highlighting alongside search match highlights in code search results.
+- **Cross-Window Clone Sync**: Cloning a repository (including from standalone Explore windows) now emits a `repositories-changed` event so the main window automatically refreshes its repository list and opens the cloned repo tab.
 
 ## Improvements & Fixes
+- Simplified the Git credentials banner to display the user name without the email address.
+- Removed the redundant account summary footer from the sidebar rail.
+- Updated unit tests for search, main window sync, rail, and changes views.
+
+## Included from 1.1.6
+- **History Media Previews**: Render image and media previews in History commit diffs.
+- **Worktree Rename**: Added support for renaming git worktrees.
 - Fixed an issue where git changes displayed incorrectly when no file was selected.
 - Enhanced unit tests and updated `README.md` with test coverage results and updated screenshots.
 

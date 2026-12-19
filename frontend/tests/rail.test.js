@@ -99,7 +99,6 @@ function setupDom() {
     <div id="appShell"></div>
     <button id="toggleRepoRailBtn"></button>
     <span id="accountsCountBadge"></span>
-    <span id="railAccountSummary"></span>
     <div id="repoList"></div>
     <div id="welcomeView"></div>
     <div id="gitView"></div>
@@ -114,7 +113,7 @@ function setupDom() {
     <div id="changesCount"></div>
   `;
   const ids = [
-    'appShell', 'toggleRepoRailBtn', 'accountsCountBadge', 'railAccountSummary',
+    'appShell', 'toggleRepoRailBtn', 'accountsCountBadge',
     'repoList', 'welcomeView', 'gitView', 'changesDiffHead', 'changesDiffBody',
     'historyDiffBody', 'stashDiffBody', 'changesList', 'commitsList',
     'stashesList', 'stashesCount', 'changesCount',
@@ -203,7 +202,6 @@ describe('rail.js', () => {
     expect(mockApplyTheme).toHaveBeenCalledWith('dark', { persist: false });
     expect(mockApplyZoom).toHaveBeenCalledWith(1, { persist: true });
     expect(mockEl.accountsCountBadge.textContent).toBe('0');
-    expect(mockEl.railAccountSummary.textContent).toBe('No GitHub accounts signed in');
     expect(mockEl.repoList.textContent).toContain('No repositories yet');
 
     // With explicit theme, zoom, multiple accounts, grouped & ungrouped repos
@@ -225,7 +223,6 @@ describe('rail.js', () => {
     });
     expect(mockApplyTheme).toHaveBeenCalledWith('light', { persist: false });
     expect(mockApplyZoom).toHaveBeenCalledWith(1.25, { persist: false });
-    expect(mockEl.railAccountSummary.textContent).toBe('Signed in: @alice (+1 more)');
     expect(mockEl.repoList.querySelectorAll('.rail-group-header')).toHaveLength(2);
     expect(mockEl.repoList.querySelectorAll('.rail-repo-item')).toHaveLength(4);
 
@@ -238,7 +235,7 @@ describe('rail.js', () => {
     mockAppState.defaultAccountId = 'missing';
     mockAppState.accounts = [{ id: 'a1', login: 'alice', name: 'Alice', host: 'github.com' }];
     renderRail();
-    expect(mockEl.railAccountSummary.textContent).toBe('Signed in: @alice');
+    expect(mockEl.accountsCountBadge.textContent).toBe('1');
 
     // Popout success & failure
     const rows = mockEl.repoList.querySelectorAll('.rail-repo-item');

@@ -102,6 +102,8 @@ describe('changes', () => {
     renderCredentialsBanner(credBound);
     expect(el.credBar.className).toBe('git-cred-bar ok');
     expect(document.getElementById('syncRepoIdentityBtn')).not.toBeNull();
+    expect(el.credBar.textContent).toContain('git: Alice');
+    expect(el.credBar.textContent).not.toContain('alice@example.com');
 
     // Change account binding (bind + unbind + error)
     const select = document.getElementById('repoAccountBindSelect');
