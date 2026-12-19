@@ -645,6 +645,85 @@ describe('renderHistoryCommitDiff', () => {
     headEl.remove();
     vi.unstubAllGlobals();
   });
+
+  it('renders media preview for binary image files when loadMediaPreview is provided', async () => {
+    const headEl = document.createElement('div');
+    const bodyEl = document.createElement('div');
+    document.body.appendChild(headEl);
+    document.body.appendChild(bodyEl);
+
+    const diff = [
+      'diff --git a/a.png b/a.png',
+      'new file mode 100644',
+      'Binary files /dev/null and b/a.png differ',
+      'diff --git a/b.jpg b/b.jpg',
+      'deleted file mode 100644',
+      'Binary files a/b.jpg and /dev/null differ',
+      'diff --git a/c.webp b/c.webp',
+      'Binary files a/c.webp and b/c.webp differ',
+      'diff --git a/d.gif b/d.gif',
+      'Binary files a/d.gif and b/d.gif differ',
+    ].join('\n');
+
+    let resolvePending;
+    let rejectPending;
+    const loadMediaPreview = vi.fn((file) => {
+      if (file.path === 'a.png') {
+        return Promise.resolve({
+          mediaType: 'image',
+          dataUrl: 'data:image/png;base64,AAA',
+          mimeType: 'image/png',
+          sizeBytes: 128,
+        });
+      }
+      if (file.path === 'b.jpg') return Promise.resolve(null);
+      if (file.path === 'c.webp') return Promise.reject(new Error('too large'));
+      return new Promise((res, rej) => {
+        resolvePending = res;
+        rejectPending = rej;
+      });
+    });
+
+    renderHistoryCommitDiff(headEl, bodyEl, 'media', diff, { loadMediaPreview });
+    const heads = bodyEl.querySelectorAll('.git-diff-file-head');
+
+    // 1. Renders image preview on resolve
+    heads[0].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bodyEl.querySelector('.media-preview-img')).not.toBeNull();
+    expect(loadMediaPreview).toHaveBeenCalledWith(expect.objectContaining({ path: 'a.png', status: 'A', isBinary: true }));
+
+    // 2. Falls back to raw diff when loader returns null
+    heads[1].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bodyEl.querySelectorAll('.git-diff-file-body')[1].textContent).toContain('Binary files a/b.jpg and /dev/null differ');
+
+    // 3. Falls back to raw diff when loader rejects
+    heads[2].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(bodyEl.querySelectorAll('.git-diff-file-body')[2].textContent).toContain('Binary files a/c.webp and b/c.webp differ');
+
+    // 4. Ignores stale resolve & reject after collapsing
+    heads[3].click(); // expand
+    await Promise.resolve();
+    heads[3].click(); // collapse before resolve
+    resolvePending({ mediaType: 'image', dataUrl: 'x', mimeType: 'image/gif', sizeBytes: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Re-expand and collapse before reject
+    renderHistoryCommitDiff(headEl, bodyEl, 'media2', 'diff --git a/d.gif b/d.gif\nBinary files a/d.gif and b/d.gif differ', {
+      loadMediaPreview: () => new Promise((_, rej) => { rejectPending = rej; }),
+    });
+    const dHead = bodyEl.querySelector('.git-diff-file-head');
+    dHead.click();
+    await Promise.resolve();
+    dHead.click();
+    rejectPending(new Error('stale'));
+    await new Promise((r) => setTimeout(r, 0));
+
+    headEl.remove();
+    bodyEl.remove();
+  });
 });
 
 describe('parseDiffFileSection', () => {

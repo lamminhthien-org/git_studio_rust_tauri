@@ -999,7 +999,8 @@ function buildCommitDetailCard(preambleLines, files) {
   return card;
 }
 
-function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
+function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText, options = {}) {
+  const loadMediaPreview = options && typeof options.loadMediaPreview === 'function' ? options.loadMediaPreview : null;
   closeDiffOptionsMenu();
   activeHistorySplitRerender = null;
   if (bodyEl && bodyEl.classList) {
@@ -1140,6 +1141,29 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
   const cards = [];
   let expandAllToken = 0;
 
+  function renderCardContent(card) {
+    const token = card.renderToken;
+    if (loadMediaPreview && card.isBinary && getMediaCategory(card.path)) {
+      card.bodyEl.innerHTML = '<div class="git-empty">Loading preview...</div>';
+      Promise.resolve()
+        .then(() => loadMediaPreview(card))
+        .then((preview) => {
+          if (!card.expanded || card.renderToken !== token || !card.bodyEl.isConnected) return;
+          if (preview) {
+            renderMediaPreview(card.bodyEl, preview, card.path);
+          } else {
+            renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+          }
+        })
+        .catch(() => {
+          if (!card.expanded || card.renderToken !== token || !card.bodyEl.isConnected) return;
+          renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+        });
+      return;
+    }
+    renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+  }
+
   function setCardExpanded(card, expanded) {
     /* v8 ignore next */
     if (card.expanded === expanded) return;
@@ -1150,8 +1174,7 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
     card.toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     card.toggleBtn.title = expanded ? 'Collapse file diff' : 'Expand file diff';
     if (expanded && !card.rendered) {
-      const token = card.renderToken;
-      renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+      renderCardContent(card);
       card.rendered = true;
     } else if (!expanded && card.rendered && card.lines.length > COLLAPSE_FREE_THRESHOLD) {
       card.bodyEl.textContent = '';
@@ -1166,8 +1189,7 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
       card.bodyEl.textContent = '';
       card.rendered = false;
       if (card.expanded) {
-        const token = card.renderToken;
-        renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+        renderCardContent(card);
         card.rendered = true;
       }
     });
@@ -1247,6 +1269,9 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText) {
       el: cardEl,
       toggleBtn,
       bodyEl: fileBody,
+      path: file.path,
+      status: file.status,
+      isBinary: file.isBinary,
       lines: file.lines,
       expanded: false,
       rendered: false,

@@ -440,7 +440,9 @@ async function refreshGitCommits() {
       });
       el.historyDiffHead.textContent = 'Comparing ' + currentBranch + '... ' + branch;
       el.historyDiffBody.innerHTML = '';
-      renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, el.historyDiffHead.textContent, diff);
+      renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, el.historyDiffHead.textContent, diff, {
+        loadMediaPreview: makeHistoryMediaLoader(gitState.repoRoot, branch, currentBranch),
+      });
     } catch (err) {
       el.historyDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
     }
@@ -448,6 +450,18 @@ async function refreshGitCommits() {
     el.historyDiffHead.textContent = 'Select a commit to view diff (Shift+Click to select multiple)';
     el.historyDiffBody.innerHTML = '<div class="git-empty">Click any commit on the left to inspect its changes, Shift+Click to select multiple commits, or click Cherry-pick to cherry-pick.</div>';
   }
+}
+
+function makeHistoryMediaLoader(repoPath, headRev, baseRev) {
+  return (file) => {
+    const rev = file.status === 'D' ? baseRev : headRev;
+    if (!rev) return Promise.resolve(null);
+    return invoke('git_read_media_preview', {
+      repoPath,
+      filePath: file.path,
+      rev,
+    });
+  };
 }
 
 async function selectCommit(commit) {
@@ -469,7 +483,11 @@ async function selectCommit(commit) {
         })
       : await invoke('git_commit_diff', { repoPath: repoRoot, sha: commit.sha });
     if (reqId !== selectCommit._reqId || gitState.repoRoot !== repoRoot || gitState.selectedCommitSha !== commit.sha) return;
-    renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, headTitle, diff);
+    const headRev = isMulti ? selectedCommits[selectedCommits.length - 1].sha : commit.sha;
+    const baseRev = (isMulti ? selectedCommits[0].sha : commit.sha) + '^';
+    renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, headTitle, diff, {
+      loadMediaPreview: makeHistoryMediaLoader(repoRoot, headRev, baseRev),
+    });
     if (selectedCommits.length > 1) {
       const summary = document.createElement('div');
       summary.className = 'git-multi-summary';

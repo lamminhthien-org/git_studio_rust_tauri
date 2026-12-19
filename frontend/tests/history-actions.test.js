@@ -366,6 +366,24 @@ describe('history-actions', () => {
     document.getElementById('gitMultiDiffCpBtn').click();
     expect(openCherryPickModalMock).toHaveBeenCalledWith([c2, c1]);
 
+    // Verify loadMediaPreview callback passed to renderHistoryCommitDiff
+    const lastCallOpts = renderHistoryCommitDiffMock.mock.calls.at(-1)[4];
+    expect(typeof lastCallOpts.loadMediaPreview).toBe('function');
+    window.__TAURI__.core.invoke.mockResolvedValueOnce({ mediaType: 'image', dataUrl: 'data:image/png;base64,AA' });
+    await lastCallOpts.loadMediaPreview({ path: 'docs/a.png', status: 'A' });
+    expect(window.__TAURI__.core.invoke).toHaveBeenLastCalledWith('git_read_media_preview', {
+      repoPath: '/repo',
+      filePath: 'docs/a.png',
+      rev: c1.sha,
+    });
+    window.__TAURI__.core.invoke.mockResolvedValueOnce({ mediaType: 'image', dataUrl: 'data:image/png;base64,BB' });
+    await lastCallOpts.loadMediaPreview({ path: 'docs/old.png', status: 'D' });
+    expect(window.__TAURI__.core.invoke).toHaveBeenLastCalledWith('git_read_media_preview', {
+      repoPath: '/repo',
+      filePath: 'docs/old.png',
+      rev: c2.sha + '^',
+    });
+
     // selectCommit: error path
     getSelectedCommitsChronologicalMock.mockReturnValue([c1]);
     window.__TAURI__.core.invoke.mockRejectedValueOnce(new Error('diff err'));
