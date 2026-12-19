@@ -1,11 +1,17 @@
-# Release v1.1.5
+# Release v1.1.6
 
 ## What's New
+- **History Media Previews**: Render image and media previews in History commit diffs.
+- **Worktree Rename**: Added support for renaming git worktrees.
+
+## Improvements & Fixes
+- Fixed an issue where git changes displayed incorrectly when no file was selected.
+- Enhanced unit tests and updated `README.md` with test coverage results and updated screenshots.
+
+## Included from 1.1.5
 - **Auto-Updater**: Added built-in app updater support (`tauri-plugin-updater`) to check for, download, and install new releases directly from Git Studio.
 - **Per-File Commit History (`gitk` / `gait`)**: Added integration to inspect commit history per file from branches/commits and search views, along with an `install:gitk` helper script.
 - **Expanded Keyboard Shortcuts**: Added additional keyboard shortcuts and tab navigation shortcuts, plus improved shortcut handling across modals and menus.
-
-## Improvements & Fixes
 - Fixed menu bar actions that were previously unresponsive (including history, stash, and sync actions).
 - Added comprehensive frontend (Vitest) and backend (Cargo) unit test suites with 100% coverage and GitHub Pages coverage reporting in CI.
 - Refactored backend `git` module into focused submodules (`branches`, `commits`, `config`, `exec`, `history`, `remote`, `search`, `stash`, `status`) and extracted frontend `markdown` and `refresh-bus` modules.
