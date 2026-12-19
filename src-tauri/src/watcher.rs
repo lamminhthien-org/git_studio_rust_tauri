@@ -747,7 +747,10 @@ mod tests {
                 );
             });
             tx.send(WatcherMsg::Event(false)).unwrap();
-            thread::sleep(Duration::from_millis(40));
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while emitted.lock().unwrap().is_empty() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
             tx.send(WatcherMsg::Stop).unwrap();
             handle.join().unwrap();
             assert_eq!(emitted.lock().unwrap().len(), 1);
