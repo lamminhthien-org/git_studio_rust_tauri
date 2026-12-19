@@ -225,6 +225,13 @@
           <button id="gitRebaseCancelBtn" class="git-btn">Cancel</button>
         </div>
 
+        <div id="gitMergePanel" class="git-inline-panel">
+          <strong>Merge into current branch from:</strong>
+          <select id="gitMergeSourceSelect" class="git-select"></select>
+          <button id="gitMergeConfirmBtn" class="git-btn git-btn-primary">Merge</button>
+          <button id="gitMergeCancelBtn" class="git-btn">Cancel</button>
+        </div>
+
         <div class="git-tabs">
           <button class="git-tab active" data-git-tab="changes">Changes <span id="gitChangesCount"></span></button>
           <button class="git-tab" data-git-tab="history">History (Cherry-pick / Squash)</button>

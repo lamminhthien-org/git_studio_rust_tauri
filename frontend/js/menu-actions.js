@@ -452,6 +452,52 @@ export function handleMenuAction(action) {
       clickIfPresent('[data-git-tab="history"]');
       clickIfPresent('#gitToggleSquashBtn');
       break;
+    case 'merge-into-current-branch':
+      if (!gitState.repoRoot) {
+        showToast('Select a repository first', true);
+        break;
+      }
+      document.getElementById('gitBranchPanel')?.classList.remove('visible');
+      document.getElementById('gitRebasePanel')?.classList.remove('visible');
+      document.getElementById('gitMergePanel')?.classList.add('visible');
+      break;
+    case 'update-from-main': {
+      if (!gitState.repoRoot) {
+        showToast('Select a repository first', true);
+        break;
+      }
+      const remotes = (gitState.branches?.remote || []).map((b) => b.name);
+      const locals = (gitState.branches?.local || []).map((b) => b.name);
+      const source = ['origin/main', 'origin/master'].find((n) => remotes.includes(n))
+        || ['main', 'master'].find((n) => locals.includes(n));
+      if (!source) {
+        showToast('No main or master branch found', true);
+        break;
+      }
+      import('./stashes-sync.js').then((m) => m.runMergeAction('start', source));
+      break;
+    }
+    case 'compare-to-branch': {
+      const baseUrl = getGithubRepoBaseUrl();
+      if (!baseUrl) {
+        showToast('No GitHub remote configured for this repository', true);
+        break;
+      }
+      const branch = gitState.currentBranch;
+      openUrlInBrowser(branch ? `${baseUrl}/compare/${encodeURIComponent(branch)}` : `${baseUrl}/compare`);
+      break;
+    }
+    case 'show-user-guides':
+      openUrlInBrowser('https://docs.github.com/en/get-started');
+      break;
+    case 'report-issue':
+      openUrlInBrowser('https://github.com/lamminhthien-org/git_studio_rust_tauri/issues/new');
+      break;
+    case 'contact-github-support':
+      openUrlInBrowser('https://support.github.com/contact');
+      break;
+    case 'toggle-devtools':
+      break;
     case 'show-keyboard-shortcuts':
       openKeyboardShortcutsModal();
       break;

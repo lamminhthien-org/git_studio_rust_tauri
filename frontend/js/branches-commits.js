@@ -36,6 +36,7 @@ async function refreshGitBranches() {
   populate(el.branchSelect, true, data.current);
   populate(el.newBranchBase, true, data.current);
   populate(el.rebaseTargetSelect, true, data.current);
+  if (el.mergeSourceSelect) populate(el.mergeSourceSelect, true, data.current);
   populate(el.historyBranchSelect, true, data.current);
 
   const localCount = (data.local || []).length;

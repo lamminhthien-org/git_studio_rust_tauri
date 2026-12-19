@@ -28,6 +28,7 @@ import {
   refreshAllGit,
   refreshGitStatus,
   runCherryPickAction,
+  runMergeAction,
   runRebaseAction,
   runStashAction,
   selectStash,
@@ -595,6 +596,8 @@ el.rebaseOpenBtn.onclick = () => {
   el.rebasePanel.classList.toggle('visible');
 };
 el.rebaseCancelBtn.onclick = () => el.rebasePanel.classList.remove('visible');
+el.mergeCancelBtn.onclick = () => el.mergePanel.classList.remove('visible');
+el.mergeConfirmBtn.onclick = () => withLoading(el.mergeConfirmBtn, () => runMergeAction('start', el.mergeSourceSelect.value));
 el.rebaseConfirmBtn.onclick = () => withLoading(el.rebaseConfirmBtn, () => runRebaseAction('start', el.rebaseTargetSelect.value));
 
 const commitGearBtn = document.getElementById('gitCommitGearBtn');
@@ -1073,6 +1076,7 @@ el.resolverSaveBtn.onclick = () => {
 el.conflictAbortBtn.onclick = () => withLoading(el.conflictAbortBtn, async () => {
   const op = gitState.conflictModal.operation;
   if (op === 'rebase') await runRebaseAction('abort');
+  else if (op === 'merge') await runMergeAction('abort');
   else if (op === 'cherry-pick') await runCherryPickAction({ action: 'abort' });
   else if (op === 'revert') await runRevertAction({ action: 'abort' });
   else closeConflictModal();
@@ -1080,6 +1084,7 @@ el.conflictAbortBtn.onclick = () => withLoading(el.conflictAbortBtn, async () =>
 el.conflictContinueBtn.onclick = () => withLoading(el.conflictContinueBtn, async () => {
   const op = gitState.conflictModal.operation;
   if (op === 'rebase') await runRebaseAction('continue');
+  else if (op === 'merge') await runMergeAction('continue');
   else if (op === 'cherry-pick') await runCherryPickAction({ action: 'continue' });
   else if (op === 'revert') await runRevertAction({ action: 'continue' });
   else closeConflictModal();

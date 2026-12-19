@@ -842,6 +842,19 @@ async fn git_rebase(
 }
 
 #[tauri::command]
+async fn git_merge(
+    repo_path: String,
+    source_branch: String,
+    action: String,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        git::merge_branch(Path::new(&repo_path), &source_branch, &action)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
 async fn git_create_tag(
     repo_path: String,
     sha: String,
@@ -1214,6 +1227,7 @@ pub fn run() {
             git_conflict_resolve,
             git_squash,
             git_rebase,
+            git_merge,
             git_create_tag,
             git_revert,
             git_commit_message,

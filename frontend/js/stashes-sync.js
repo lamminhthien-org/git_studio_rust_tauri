@@ -199,6 +199,26 @@ async function runCherryPickAction({ shas = [], targetBranch = '', action = 'pic
   }
 }
 
+async function runMergeAction(action, sourceBranch = '') {
+  try {
+    await invoke('git_merge', { repoPath: gitState.repoRoot, sourceBranch, action });
+    if (el.mergePanel) el.mergePanel.classList.remove('visible');
+    if (gitState.conflictModal.open) closeConflictModal();
+    await refreshAllGit();
+    showToast(action === 'abort' ? 'Merge aborted' : 'Merged ' + sourceBranch);
+  } catch (err) {
+    const parsed = parseRustError(err);
+    await refreshGitStatus();
+    if (parsed.hasConflicts) {
+      showToast('Merge hit conflicts — resolve them in the popup');
+      if (gitState.conflictModal.open) await refreshConflictModal('merge');
+      else await openConflictModal('merge');
+    } else {
+      showToast('Merge issue: ' + parsed.message);
+    }
+  }
+}
+
 async function runRebaseAction(action, targetBranch = '') {
   try {
     await invoke('git_rebase', { repoPath: gitState.repoRoot, targetBranch, action });
@@ -329,6 +349,7 @@ function switchGitTab(tabName) {
 registerRefreshAllGit(refreshAllGit);
 
 export {
+  runMergeAction,
   bumpRefreshGeneration,
   closeCreateStashModal,
   closeRenameStashModal,

@@ -458,6 +458,34 @@ pub fn rebase_branch(
 }
 
 
+pub fn merge_branch(
+    repo_root: &Path,
+    source_branch: &str,
+    action: &str,
+) -> Result<String, String> {
+    let opts = GitRunOptions {
+        git_editor_true: true,
+        ..Default::default()
+    };
+    if action == "abort" {
+        let (stdout, _) = run_git(&["merge", "--abort"], repo_root, &GitRunOptions::default())
+            .map_err(GitErrorPayload::plain)?;
+        return Ok(stdout.trim().to_string());
+    }
+    if action == "continue" {
+        let (stdout, _) = run_git(&["commit", "--no-edit"], repo_root, &opts)
+            .map_err(|e| wrap_conflict_err(e, repo_root, "merge"))?;
+        return Ok(stdout.trim().to_string());
+    }
+    let clean = source_branch.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err(GitErrorPayload::plain("A valid source branch is required for merge."));
+    }
+    let (stdout, _) = run_git(&["merge", "--no-edit", clean], repo_root, &opts)
+        .map_err(|e| wrap_conflict_err(e, repo_root, "merge"))?;
+    Ok(stdout.trim().to_string())
+}
+
 pub fn revert_commits(
     repo_root: &Path,
     shas: &[String],
