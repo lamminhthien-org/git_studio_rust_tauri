@@ -1,10 +1,30 @@
 import { el } from './dom.js';
+import { gitState } from './state.js';
+import { invoke } from './utils.js';
 import { openFilePathContextMenu } from './branches-commits.js';
 import { detectLanguage, extractDiffHeaderPath, highlightCodeLine } from './syntax.js';
 
 const MAX_INITIAL_DIFF_LINES = 2000;
 const COLLAPSE_FREE_THRESHOLD = 500;
 const EXPAND_ALL_FRAME_LINE_BUDGET = 2000;
+const DIFF_EXPAND_STEP = 20;
+
+const EXPAND_UP_ICON =
+  '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+  '<path d="M8 2.5 4.25 6.25h2.5V9.5h2.5V6.25h2.5L8 2.5Z"/>' +
+  '<path d="M2 11.5h2v1.5H2v-1.5Zm3.33 0h2v1.5h-2v-1.5Zm3.34 0h2v1.5h-2v-1.5Zm3.33 0h2v1.5h-2v-1.5Z"/>' +
+  '</svg>';
+
+const EXPAND_DOWN_ICON =
+  '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+  '<path d="M2 3h2v1.5H2V3Zm3.33 0h2v1.5h-2V3Zm3.34 0h2v1.5h-2V3Zm3.33 0h2v1.5h-2V3Z"/>' +
+  '<path d="M8 13.5 11.75 9.75h-2.5V6.5h-2.5v3.25h-2.5L8 13.5Z"/>' +
+  '</svg>';
+
+const EXPAND_ALL_ICON =
+  '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+  '<path d="M8 1.5 4.75 4.75h2.25v2h2v-2h2.25L8 1.5Zm0 13 3.25-3.25H9v-2H7v2H4.75L8 14.5Z"/>' +
+  '</svg>';
 
 let diffWrapLines = true;
 let diffSplitView = false;
@@ -59,7 +79,7 @@ function toggleDiffSplitView() {
     if (!container) return;
     const saved = renderedUnifiedDiffs.get(container);
     if (saved && typeof saved.diffText === 'string' && container.dataset.diffRendered === '1') {
-      renderUnifiedDiff(container, saved.diffText, saved.filePath);
+      renderUnifiedDiff(container, saved.diffText, saved.filePath, saved.expandCtx);
     }
   });
   if (typeof activeHistorySplitRerender === 'function') {
@@ -159,12 +179,346 @@ function resolveLangAtIndex(rows, start, filePath) {
   return detectLanguage(filePath);
 }
 
-function buildDiffLinesFragment(rows, start = 0, end = rows.length, filePath = '') {
+function annotateHunkRows(rows, isSplit, addBottom) {
+  let seenHunk = false;
+  let lastOldEnd = 0;
+  let lastNewEnd = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.type === 'meta') {
+      if (row.text && row.text.startsWith('diff ')) {
+        seenHunk = false;
+        lastOldEnd = 0;
+        lastNewEnd = 0;
+      }
+      continue;
+    }
+    if (row.type === 'hunk') {
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row.text || '');
+      const oldStart = m ? parseInt(m[1], 10) : 0;
+      const newStart = m ? parseInt(m[2], 10) : 0;
+      row.hunkMeta = {
+        oldStart,
+        newStart,
+        prevOldEnd: seenHunk ? lastOldEnd : 0,
+        prevNewEnd: seenHunk ? lastNewEnd : 0,
+        isFirstHunk: !seenHunk,
+      };
+      seenHunk = true;
+      continue;
+    }
+    if (isSplit) {
+      if (row.left && row.left.num != null) lastOldEnd = row.left.num;
+      if (row.right && row.right.num != null) lastNewEnd = row.right.num;
+    } else {
+      if (row.oldNum != null) lastOldEnd = row.oldNum;
+      if (row.newNum != null) lastNewEnd = row.newNum;
+    }
+  }
+
+  if (addBottom && seenHunk && (lastNewEnd > 0 || lastOldEnd > 0)) {
+    rows.push({
+      type: 'expand-bottom',
+      lastOldEnd,
+      lastNewEnd,
+    });
+  }
+  return rows;
+}
+
+function createUnifiedContextRow(oldNum, newNum, text, lang) {
+  const div = document.createElement('div');
+  div.className = 'git-diff-line git-diff-line-code git-diff-expanded-ctx';
+
+  const oldNumEl = document.createElement('span');
+  oldNumEl.className = 'git-diff-num git-diff-num-old';
+  oldNumEl.textContent = oldNum != null && oldNum > 0 ? String(oldNum) : '';
+
+  const newNumEl = document.createElement('span');
+  newNumEl.className = 'git-diff-num git-diff-num-new';
+  newNumEl.textContent = newNum != null && newNum > 0 ? String(newNum) : '';
+
+  const codeEl = document.createElement('span');
+  codeEl.className = 'git-diff-code';
+  codeEl.innerHTML = '<span class="git-diff-prefix"> </span>' + highlightCodeLine(text, lang);
+
+  div.appendChild(oldNumEl);
+  div.appendChild(newNumEl);
+  div.appendChild(codeEl);
+  return div;
+}
+
+function createSplitContextRow(oldNum, newNum, text, lang) {
+  const rowEl = document.createElement('div');
+  rowEl.className = 'git-diff-split-row git-diff-expanded-ctx';
+
+  const makeSide = (num, sideName) => {
+    const side = document.createElement('div');
+    side.className = 'git-diff-split-cell git-diff-split-' + sideName;
+
+    const numEl = document.createElement('span');
+    numEl.className = 'git-diff-split-num';
+    numEl.textContent = num != null && num > 0 ? String(num) : '';
+
+    const codeEl = document.createElement('span');
+    codeEl.className = 'git-diff-split-code';
+    codeEl.innerHTML = text ? highlightCodeLine(text, lang) : ' ';
+
+    side.appendChild(numEl);
+    side.appendChild(codeEl);
+    return side;
+  };
+
+  rowEl.appendChild(makeSide(oldNum, 'left'));
+  rowEl.appendChild(makeSide(newNum, 'right'));
+  return rowEl;
+}
+
+function buildHunkExpandRow(row, lang, expandCtx, isSplit) {
+  const div = document.createElement('div');
+  div.className = isSplit
+    ? 'git-diff-split-full git-diff-hunk git-diff-hunk-expandable'
+    : 'git-diff-line git-diff-hunk git-diff-hunk-expandable';
+
+  const controls = document.createElement('span');
+  controls.className = 'git-diff-expand-controls';
+
+  const label = document.createElement('span');
+  label.className = 'git-diff-hunk-text';
+  label.textContent = row.text || ' ';
+
+  div.appendChild(controls);
+  div.appendChild(label);
+
+  const meta = row.hunkMeta;
+  if (!meta || !expandCtx || !expandCtx.repoPath || !expandCtx.filePath) {
+    return div;
+  }
+
+  let { oldStart, newStart, prevOldEnd, prevNewEnd, isFirstHunk } = meta;
+  const useOldSide = newStart === 0 && oldStart > 0;
+  let loading = false;
+
+  const makeRow = (o, n, text) =>
+    isSplit ? createSplitContextRow(o, n, text, lang) : createUnifiedContextRow(o, n, text, lang);
+
+  const renderButtons = () => {
+    controls.innerHTML = '';
+    const gap = useOldSide
+      ? (isFirstHunk ? oldStart - 1 : oldStart - prevOldEnd - 1)
+      : (isFirstHunk ? newStart - 1 : newStart - prevNewEnd - 1);
+
+    if (gap <= 0) {
+      if (!isFirstHunk) {
+        div.remove();
+      }
+      return;
+    }
+
+    if (isFirstHunk) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'git-diff-expand-btn';
+      btn.dataset.expandDir = 'up';
+      const step = Math.min(DIFF_EXPAND_STEP, gap);
+      btn.title = 'Expand up ' + step + ' lines';
+      btn.setAttribute('aria-label', btn.title);
+      btn.innerHTML = EXPAND_UP_ICON;
+      btn.onclick = () => doExpand('up');
+      controls.appendChild(btn);
+    } else if (gap <= DIFF_EXPAND_STEP) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'git-diff-expand-btn';
+      btn.dataset.expandDir = 'all';
+      btn.title = 'Expand all ' + gap + ' hidden lines';
+      btn.setAttribute('aria-label', btn.title);
+      btn.innerHTML = EXPAND_ALL_ICON;
+      btn.onclick = () => doExpand('all');
+      controls.appendChild(btn);
+    } else {
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'git-diff-expand-btn';
+      downBtn.dataset.expandDir = 'down';
+      downBtn.title = 'Expand down ' + DIFF_EXPAND_STEP + ' lines';
+      downBtn.setAttribute('aria-label', downBtn.title);
+      downBtn.innerHTML = EXPAND_DOWN_ICON;
+      downBtn.onclick = () => doExpand('down');
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'git-diff-expand-btn';
+      upBtn.dataset.expandDir = 'up';
+      upBtn.title = 'Expand up ' + DIFF_EXPAND_STEP + ' lines';
+      upBtn.setAttribute('aria-label', upBtn.title);
+      upBtn.innerHTML = EXPAND_UP_ICON;
+      upBtn.onclick = () => doExpand('up');
+
+      controls.appendChild(downBtn);
+      controls.appendChild(upBtn);
+    }
+  };
+
+  const doExpand = async (dir) => {
+    if (loading) return;
+    loading = true;
+    controls.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const curStart = useOldSide ? oldStart : newStart;
+      const curPrevEnd = useOldSide ? prevOldEnd : prevNewEnd;
+      const gap = isFirstHunk ? curStart - 1 : curStart - curPrevEnd - 1;
+      if (gap <= 0) return;
+
+      let fetchStart;
+      let fetchEnd;
+      if (dir === 'up') {
+        const count = Math.min(DIFF_EXPAND_STEP, gap);
+        fetchStart = curStart - count;
+        fetchEnd = curStart - 1;
+      } else if (dir === 'down') {
+        const count = Math.min(DIFF_EXPAND_STEP, gap);
+        fetchStart = curPrevEnd + 1;
+        fetchEnd = curPrevEnd + count;
+      } else {
+        fetchStart = curPrevEnd + 1;
+        fetchEnd = curStart - 1;
+      }
+
+      const resp = await invoke('git_read_file_lines', {
+        repoPath: expandCtx.repoPath,
+        filePath: expandCtx.filePath,
+        rev: expandCtx.rev != null ? expandCtx.rev : (useOldSide ? 'HEAD' : null),
+        startLine: fetchStart,
+        endLine: fetchEnd,
+      });
+
+      const lines = (resp && Array.isArray(resp.lines)) ? resp.lines : [];
+      if (!lines.length || !div.isConnected) return;
+
+      const frag = document.createDocumentFragment();
+      if (dir === 'up') {
+        const baseOld = useOldSide ? resp.startLine : oldStart - lines.length;
+        const baseNew = useOldSide ? null : resp.startLine;
+        for (let k = 0; k < lines.length; k++) {
+          frag.appendChild(makeRow(baseOld != null ? baseOld + k : null, baseNew != null ? baseNew + k : null, lines[k]));
+        }
+        div.after(frag);
+        oldStart -= lines.length;
+        if (!useOldSide) newStart -= lines.length;
+      } else {
+        const baseOld = useOldSide ? resp.startLine : prevOldEnd + 1;
+        const baseNew = useOldSide ? null : resp.startLine;
+        for (let k = 0; k < lines.length; k++) {
+          frag.appendChild(makeRow(baseOld != null ? baseOld + k : null, baseNew != null ? baseNew + k : null, lines[k]));
+        }
+        div.before(frag);
+        prevOldEnd += lines.length;
+        if (!useOldSide) prevNewEnd += lines.length;
+      }
+    } catch (_) {
+      // Ignore read errors (e.g. binary or deleted file without rev)
+    } finally {
+      loading = false;
+      if (div.isConnected) renderButtons();
+    }
+  };
+
+  renderButtons();
+  return div;
+}
+
+function buildBottomExpandRow(row, lang, expandCtx, isSplit) {
+  const div = document.createElement('div');
+  div.className = isSplit
+    ? 'git-diff-split-full git-diff-hunk git-diff-expand-bottom'
+    : 'git-diff-line git-diff-hunk git-diff-expand-bottom';
+
+  const controls = document.createElement('span');
+  controls.className = 'git-diff-expand-controls';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'git-diff-expand-btn';
+  btn.dataset.expandDir = 'down';
+  btn.title = 'Expand down ' + DIFF_EXPAND_STEP + ' lines';
+  btn.setAttribute('aria-label', btn.title);
+  btn.innerHTML = EXPAND_DOWN_ICON;
+  controls.appendChild(btn);
+
+  const label = document.createElement('span');
+  label.className = 'git-diff-hunk-text';
+  label.textContent = '';
+
+  div.appendChild(controls);
+  div.appendChild(label);
+
+  let lastOldEnd = row.lastOldEnd || 0;
+  let lastNewEnd = row.lastNewEnd || 0;
+  const useOldSide = lastNewEnd === 0 && lastOldEnd > 0;
+  let loading = false;
+
+  const makeRow = (o, n, text) =>
+    isSplit ? createSplitContextRow(o, n, text, lang) : createUnifiedContextRow(o, n, text, lang);
+
+  btn.onclick = async () => {
+    if (loading || !expandCtx || !expandCtx.repoPath || !expandCtx.filePath) return;
+    loading = true;
+    btn.disabled = true;
+    try {
+      const curEnd = useOldSide ? lastOldEnd : lastNewEnd;
+      const resp = await invoke('git_read_file_lines', {
+        repoPath: expandCtx.repoPath,
+        filePath: expandCtx.filePath,
+        rev: expandCtx.rev != null ? expandCtx.rev : (useOldSide ? 'HEAD' : null),
+        startLine: curEnd + 1,
+        endLine: curEnd + DIFF_EXPAND_STEP,
+      });
+
+      const lines = (resp && Array.isArray(resp.lines)) ? resp.lines : [];
+      if (!div.isConnected) return;
+      if (lines.length > 0) {
+        const frag = document.createDocumentFragment();
+        for (let k = 0; k < lines.length; k++) {
+          const o = useOldSide ? resp.startLine + k : (lastOldEnd > 0 ? lastOldEnd + 1 + k : null);
+          const n = useOldSide ? null : resp.startLine + k;
+          frag.appendChild(makeRow(o, n, lines[k]));
+        }
+        div.before(frag);
+        if (lastOldEnd > 0) lastOldEnd += lines.length;
+        if (!useOldSide) lastNewEnd += lines.length;
+      }
+      if (!lines.length || (resp && resp.endLine >= resp.totalLines)) {
+        div.remove();
+      }
+    } catch (_) {
+      div.remove();
+    } finally {
+      loading = false;
+      if (div.isConnected) btn.disabled = false;
+    }
+  };
+
+  return div;
+}
+
+function buildDiffLinesFragment(rows, start = 0, end = rows.length, filePath = '', expandCtx = null) {
   const frag = document.createDocumentFragment();
   const limit = Math.min(end, rows.length);
   let lang = resolveLangAtIndex(rows, start, filePath);
   for (let i = start; i < limit; i++) {
     const row = rows[i];
+    if (row.type === 'expand-bottom') {
+      if (expandCtx) {
+        frag.appendChild(buildBottomExpandRow(row, lang, expandCtx, false));
+      }
+      continue;
+    }
+    if (row.type === 'hunk' && expandCtx && row.hunkMeta) {
+      frag.appendChild(buildHunkExpandRow(row, lang, expandCtx, false));
+      continue;
+    }
     const div = document.createElement('div');
     if (row.type === 'meta') {
       const p = extractDiffHeaderPath(row.text);
@@ -292,12 +646,13 @@ function renderChunkedDiff(container, rows, { wrapperClass, unitLabel, buildFrag
   container.appendChild(bar);
 }
 
-function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '') {
+function renderDiffLinesChunked(container, lines, shouldContinue, filePath = '', expandCtx = null) {
   const rows = parseUnifiedDiffLines(lines);
+  if (expandCtx) annotateHunkRows(rows, false, true);
   renderChunkedDiff(container, rows, {
     wrapperClass: 'git-diff-lines',
     unitLabel: 'lines',
-    buildFragment: (r, start, end) => buildDiffLinesFragment(r, start, end, filePath),
+    buildFragment: (r, start, end) => buildDiffLinesFragment(r, start, end, filePath, expandCtx),
     shouldContinue,
   });
 }
@@ -431,12 +786,22 @@ function resolveSplitLangAtIndex(rows, start, filePath) {
   return detectLanguage(filePath);
 }
 
-function buildSplitDiffFragment(rows, start = 0, end = rows.length, filePath = '') {
+function buildSplitDiffFragment(rows, start = 0, end = rows.length, filePath = '', expandCtx = null) {
   const frag = document.createDocumentFragment();
   const limit = Math.min(end, rows.length);
   let lang = resolveSplitLangAtIndex(rows, start, filePath);
   for (let i = start; i < limit; i++) {
     const row = rows[i];
+    if (row.type === 'expand-bottom') {
+      if (expandCtx) {
+        frag.appendChild(buildBottomExpandRow(row, lang, expandCtx, true));
+      }
+      continue;
+    }
+    if (row.type === 'hunk' && expandCtx && row.hunkMeta) {
+      frag.appendChild(buildHunkExpandRow(row, lang, expandCtx, true));
+      continue;
+    }
     if (row.type === 'meta' || row.type === 'hunk') {
       if (row.type === 'meta') {
         const p = extractDiffHeaderPath(row.text);
@@ -489,21 +854,22 @@ function buildSplitDiffFragment(rows, start = 0, end = rows.length, filePath = '
   return frag;
 }
 
-function renderSplitDiffChunked(container, lines, shouldContinue, filePath = '') {
+function renderSplitDiffChunked(container, lines, shouldContinue, filePath = '', expandCtx = null) {
   const rows = parseSplitDiffRows(lines);
+  if (expandCtx) annotateHunkRows(rows, true, true);
   renderChunkedDiff(container, rows, {
     wrapperClass: 'git-diff-split-table',
     unitLabel: 'rows',
-    buildFragment: (r, start, end) => buildSplitDiffFragment(r, start, end, filePath),
+    buildFragment: (r, start, end) => buildSplitDiffFragment(r, start, end, filePath, expandCtx),
     shouldContinue,
   });
 }
 
-function renderDiffContentChunked(container, lines, shouldContinue, filePath = '') {
+function renderDiffContentChunked(container, lines, shouldContinue, filePath = '', expandCtx = null) {
   if (diffSplitView) {
-    renderSplitDiffChunked(container, lines, shouldContinue, filePath);
+    renderSplitDiffChunked(container, lines, shouldContinue, filePath, expandCtx);
   } else {
-    renderDiffLinesChunked(container, lines, shouldContinue, filePath);
+    renderDiffLinesChunked(container, lines, shouldContinue, filePath, expandCtx);
   }
 }
 
@@ -561,7 +927,7 @@ function renderMediaPreview(container, preview, filePath) {
   container.appendChild(wrap);
 }
 
-function renderUnifiedDiff(container, diffText, filePath = '') {
+function renderUnifiedDiff(container, diffText, filePath = '', expandCtx = null) {
   if (container && container.classList) {
     container.classList.toggle('wrap-lines', diffWrapLines);
     container.classList.toggle('git-diff-split', diffSplitView);
@@ -573,9 +939,9 @@ function renderUnifiedDiff(container, diffText, filePath = '') {
     return;
   }
   if (container && container.dataset) container.dataset.diffRendered = '1';
-  renderedUnifiedDiffs.set(container, { diffText, filePath });
+  renderedUnifiedDiffs.set(container, { diffText, filePath, expandCtx });
   container.innerHTML = '';
-  renderDiffContentChunked(container, diffText.split('\n'), undefined, filePath);
+  renderDiffContentChunked(container, diffText.split('\n'), undefined, filePath, expandCtx);
 }
 
 function stripDiffPathPrefix(rawPath) {
@@ -1020,6 +1386,9 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText, options = 
   }
 
   const { preambleLines, files } = parseCommitDiff(diffText);
+  const preambleMeta = preambleLines.length ? parseCommitPreamble(preambleLines) : null;
+  const commitHeadRev = (options && options.headRev) || (preambleMeta && preambleMeta.sha) || null;
+  const commitBaseRev = (options && options.baseRev) || (commitHeadRev ? commitHeadRev + '^' : null);
   bodyEl.innerHTML = '';
 
   if (preambleLines.length) {
@@ -1143,6 +1512,13 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText, options = 
 
   function renderCardContent(card) {
     const token = card.renderToken;
+    const expandCtx = (gitState.repoRoot && card.path && !card.isBinary)
+      ? {
+          repoPath: gitState.repoRoot,
+          filePath: card.path,
+          rev: card.status === 'D' ? commitBaseRev : commitHeadRev,
+        }
+      : null;
     if (loadMediaPreview && card.isBinary && getMediaCategory(card.path)) {
       card.bodyEl.innerHTML = '<div class="git-empty">Loading preview...</div>';
       Promise.resolve()
@@ -1152,16 +1528,16 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText, options = 
           if (preview) {
             renderMediaPreview(card.bodyEl, preview, card.path);
           } else {
-            renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+            renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path, expandCtx);
           }
         })
         .catch(() => {
           if (!card.expanded || card.renderToken !== token || !card.bodyEl.isConnected) return;
-          renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+          renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path, expandCtx);
         });
       return;
     }
-    renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path);
+    renderDiffContentChunked(card.bodyEl, card.lines, () => card.expanded && card.renderToken === token, card.path, expandCtx);
   }
 
   function setCardExpanded(card, expanded) {
@@ -1335,4 +1711,16 @@ function renderHistoryCommitDiff(headEl, bodyEl, titleText, diffText, options = 
   bodyEl.appendChild(filesWrap);
 }
 
-export { renderHistoryCommitDiff, renderUnifiedDiff, getMediaCategory, renderMediaPreview, parseSplitDiffRows, parseUnifiedDiffLines, parseDiffFileSection };
+export {
+  renderHistoryCommitDiff,
+  renderUnifiedDiff,
+  getMediaCategory,
+  renderMediaPreview,
+  parseSplitDiffRows,
+  parseUnifiedDiffLines,
+  parseDiffFileSection,
+  DIFF_EXPAND_STEP,
+  EXPAND_UP_ICON,
+  EXPAND_DOWN_ICON,
+  EXPAND_ALL_ICON,
+};

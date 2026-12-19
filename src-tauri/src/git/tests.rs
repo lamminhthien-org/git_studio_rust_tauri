@@ -1395,3 +1395,30 @@ fn extra_edge_cases_for_full_coverage() {
 
     let _ = fs::remove_dir_all(&repo);
 }
+
+#[test]
+fn read_file_lines_working_tree_and_rev() {
+    let repo = init_temp_repo("read-lines");
+    let content = (1..=30).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n") + "\n";
+    commit_file(&repo, "sample.txt", &content, "add sample");
+
+    let res = read_file_lines(&repo, "sample.txt", None, 5, 10).unwrap();
+    assert_eq!(res.start_line, 5);
+    assert_eq!(res.end_line, 10);
+    assert_eq!(res.total_lines, 30);
+    assert_eq!(res.lines.len(), 6);
+    assert_eq!(res.lines[0], "line 5");
+    assert_eq!(res.lines[5], "line 10");
+
+    let eof = read_file_lines(&repo, "sample.txt", None, 25, 50).unwrap();
+    assert_eq!(eof.start_line, 25);
+    assert_eq!(eof.end_line, 30);
+    assert_eq!(eof.lines.len(), 6);
+
+    let rev_res = read_file_lines(&repo, "sample.txt", Some("HEAD"), 1, 3).unwrap();
+    assert_eq!(rev_res.lines, vec!["line 1", "line 2", "line 3"]);
+
+    assert!(read_file_lines(&repo, "../sample.txt", None, 1, 5).is_err());
+
+    let _ = fs::remove_dir_all(&repo);
+}

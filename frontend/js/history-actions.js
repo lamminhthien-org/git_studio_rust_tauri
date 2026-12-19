@@ -442,6 +442,8 @@ async function refreshGitCommits() {
       el.historyDiffBody.innerHTML = '';
       renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, el.historyDiffHead.textContent, diff, {
         loadMediaPreview: makeHistoryMediaLoader(gitState.repoRoot, branch, currentBranch),
+        headRev: branch,
+        baseRev: currentBranch,
       });
     } catch (err) {
       el.historyDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
@@ -487,6 +489,8 @@ async function selectCommit(commit) {
     const baseRev = (isMulti ? selectedCommits[0].sha : commit.sha) + '^';
     renderHistoryCommitDiff(el.historyDiffHead, el.historyDiffBody, headTitle, diff, {
       loadMediaPreview: makeHistoryMediaLoader(repoRoot, headRev, baseRev),
+      headRev,
+      baseRev,
     });
     if (selectedCommits.length > 1) {
       const summary = document.createElement('div');

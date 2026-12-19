@@ -285,7 +285,11 @@ describe('changes', () => {
     fileRow.click();
     await new Promise((r) => setTimeout(r, 0));
     expect(el.changesDiffHead.textContent).toBe('src/added.js (staged)');
-    expect(renderUnifiedDiffMock).toHaveBeenCalledWith(el.changesDiffBody, 'diff --git', 'src/added.js');
+    expect(renderUnifiedDiffMock).toHaveBeenCalledWith(el.changesDiffBody, 'diff --git', 'src/added.js', {
+      repoPath: '/repo',
+      filePath: 'src/added.js',
+      rev: ':0',
+    });
 
     // Click same file row again -> updateActiveChangeRow early return
     window.__TAURI__.core.invoke.mockResolvedValueOnce('diff --git');

@@ -536,6 +536,35 @@ pub async fn files(
     Ok(Value::Array(out))
 }
 
+pub async fn file_lines(
+    repo_path: String,
+    account_id: Option<String>,
+    file_path: String,
+    ref_sha: String,
+    start_line: usize,
+    end_line: usize,
+) -> Result<Value, String> {
+    let t = resolve_target_async(repo_path, account_id).await?;
+    let encoded_path = file_path
+        .split('/')
+        .map(|seg| crate::percent_encode_component(seg))
+        .collect::<Vec<_>>()
+        .join("/");
+    let encoded_ref = crate::percent_encode_component(&ref_sha);
+    let raw = gh_send(t.get(&format!("/contents/{encoded_path}?ref={encoded_ref}"))).await?;
+    let b64 = raw["content"]
+        .as_str()
+        .ok_or_else(|| "File content is unavailable.".to_string())?;
+    let cleaned: String = b64.chars().filter(|c| !c.is_whitespace()).collect();
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(cleaned)
+        .map_err(|e| format!("Failed to decode file content: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let resp = crate::git::slice_text_lines(&text, start_line, end_line);
+    serde_json::to_value(resp).map_err(|e| format!("Failed to serialize lines: {e}"))
+}
+
 pub async fn submit_review(
     repo_path: String,
     account_id: Option<String>,

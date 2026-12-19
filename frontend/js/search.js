@@ -3,6 +3,7 @@ import { gitState } from './state.js';
 import { el } from './dom.js';
 import { openFilePathContextMenu } from './branches-commits.js';
 import { detectLanguage, tokenizeCodeLine, highlightCodeLine } from './syntax.js';
+import { DIFF_EXPAND_STEP, EXPAND_UP_ICON, EXPAND_DOWN_ICON } from './diff.js';
 
 const LANGUAGE_COLORS = {
   Rust: '#dea584',
@@ -287,7 +288,14 @@ function renderCodeResults() {
       const blocksHtml = isCollapsed
         ? ''
         : visibleBlocks
-            .map((block) => {
+            .map((block, blockIdx) => {
+              const firstLineNum = block.lines.length ? block.lines[0].lineNumber : 1;
+              const lastLineNum = block.lines.length ? block.lines[block.lines.length - 1].lineNumber : 0;
+              const expandUpHtml = firstLineNum > 1
+                ? `<div class="search-expand-row">` +
+                  `<button type="button" class="git-diff-expand-btn" data-search-expand="up" data-file-path="${escapeHtml(file.path)}" data-block-idx="${blockIdx}" title="Expand up ${Math.min(DIFF_EXPAND_STEP, firstLineNum - 1)} lines" aria-label="Expand up ${Math.min(DIFF_EXPAND_STEP, firstLineNum - 1)} lines">${EXPAND_UP_ICON}</button>` +
+                  `</div>`
+                : '';
               const linesHtml = block.lines
                 .map((line) => {
                   const rowClass = line.isMatch ? 'search-code-line is-match' : 'search-code-line';
@@ -300,7 +308,12 @@ function renderCodeResults() {
                     `</div>`;
                 })
                 .join('');
-              return `<div class="search-code-block">${linesHtml}</div>`;
+              const expandDownHtml = !block._eof && lastLineNum > 0
+                ? `<div class="search-expand-row">` +
+                  `<button type="button" class="git-diff-expand-btn" data-search-expand="down" data-file-path="${escapeHtml(file.path)}" data-block-idx="${blockIdx}" title="Expand down ${DIFF_EXPAND_STEP} lines" aria-label="Expand down ${DIFF_EXPAND_STEP} lines">${EXPAND_DOWN_ICON}</button>` +
+                  `</div>`
+                : '';
+              return `<div class="search-code-block">${expandUpHtml}${linesHtml}${expandDownHtml}</div>`;
             })
             .join('') +
           (hiddenBlocksCount > 0
@@ -413,6 +426,64 @@ async function runRepoSearch() {
   }
 }
 
+async function expandSearchBlockLines(filePath, blockIdx, dir, btnEl) {
+  if (!gitState.repoRoot || !searchState.codeResponse || !searchState.codeResponse.files) return;
+  const file = searchState.codeResponse.files.find((f) => f.path === filePath);
+  if (!file || !file.blocks || !file.blocks[blockIdx]) return;
+  const block = file.blocks[blockIdx];
+  if (!block.lines || !block.lines.length) return;
+
+  const firstLine = block.lines[0].lineNumber;
+  const lastLine = block.lines[block.lines.length - 1].lineNumber;
+  let startLine;
+  let endLine;
+  if (dir === 'up') {
+    if (firstLine <= 1) return;
+    startLine = Math.max(1, firstLine - DIFF_EXPAND_STEP);
+    endLine = firstLine - 1;
+  } else {
+    startLine = lastLine + 1;
+    endLine = lastLine + DIFF_EXPAND_STEP;
+  }
+
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const resp = await invoke('git_read_file_lines', {
+      repoPath: gitState.repoRoot,
+      filePath,
+      rev: null,
+      startLine,
+      endLine,
+    });
+    const fetched = (resp && Array.isArray(resp.lines)) ? resp.lines : [];
+    const newLines = fetched.map((text, idx) => ({
+      lineNumber: resp.startLine + idx,
+      text,
+      isMatch: false,
+    }));
+    if (dir === 'up') {
+      if (newLines.length) {
+        block.lines = [...newLines, ...block.lines];
+      }
+    } else {
+      if (newLines.length) {
+        block.lines = [...block.lines, ...newLines];
+      }
+      if (!newLines.length || (resp && resp.endLine >= resp.totalLines)) {
+        block._eof = true;
+      }
+    }
+    renderCodeResults();
+  } catch (_) {
+    if (dir === 'down') {
+      block._eof = true;
+      renderCodeResults();
+    } else if (btnEl) {
+      btnEl.disabled = false;
+    }
+  }
+}
+
 function initSearchHandlers() {
   if (el.repoSearchBtn) {
     el.repoSearchBtn.addEventListener('click', () => runRepoSearch());
@@ -476,6 +547,15 @@ function initSearchHandlers() {
       if (e.target.closest('[data-clear-path]')) {
         searchState.selectedPathPrefix = null;
         renderSearchView();
+        return;
+      }
+
+      const searchExpandBtn = e.target.closest('[data-search-expand]');
+      if (searchExpandBtn) {
+        const dir = searchExpandBtn.getAttribute('data-search-expand');
+        const filePath = searchExpandBtn.getAttribute('data-file-path');
+        const blockIdx = parseInt(searchExpandBtn.getAttribute('data-block-idx'), 10);
+        expandSearchBlockLines(filePath, blockIdx, dir, searchExpandBtn);
         return;
       }
 

@@ -375,3 +375,81 @@ pub fn search_repo_code(
     })
 }
 
+const MAX_FILE_LINES_BYTES: usize = 10 * 1024 * 1024; // 10 MB
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLinesResponse {
+    pub lines: Vec<String>,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub total_lines: usize,
+}
+
+pub fn slice_text_lines(content: &str, start_line: usize, end_line: usize) -> FileLinesResponse {
+    let all_lines: Vec<&str> = content.lines().collect();
+    let total_lines = all_lines.len();
+    if total_lines == 0 || start_line > total_lines || end_line < start_line {
+        return FileLinesResponse {
+            lines: Vec::new(),
+            start_line,
+            end_line: start_line.saturating_sub(1),
+            total_lines,
+        };
+    }
+    let s = start_line.max(1);
+    let e = end_line.min(total_lines);
+    let lines = all_lines[s - 1..e].iter().map(|l| (*l).to_string()).collect();
+    FileLinesResponse {
+        lines,
+        start_line: s,
+        end_line: e,
+        total_lines,
+    }
+}
+
+pub fn read_file_lines(
+    repo_path: &Path,
+    file_path: &str,
+    rev: Option<&str>,
+    start_line: usize,
+    end_line: usize,
+) -> Result<FileLinesResponse, String> {
+    let bytes = if let Some(r) = rev.filter(|s| !s.trim().is_empty()) {
+        let spec = format!("{r}:{file_path}");
+        let output = git_command(Some(repo_path))
+            .args(["show", &spec])
+            .output()
+            .map_err(|e| format!("Failed to read file from git: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Could not load file at {r}: {}", stderr.trim()));
+        }
+        output.stdout
+    } else {
+        let rel = Path::new(file_path);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err("Invalid file path".to_string());
+        }
+        let full_path = repo_path.join(rel);
+        let meta = std::fs::metadata(&full_path)
+            .map_err(|e| format!("Could not access file: {e}"))?;
+        if meta.len() as usize > MAX_FILE_LINES_BYTES {
+            return Err("File is too large to expand context.".to_string());
+        }
+        std::fs::read(&full_path).map_err(|e| format!("Could not read file: {e}"))?
+    };
+
+    if bytes.len() > MAX_FILE_LINES_BYTES {
+        return Err("File is too large to expand context.".to_string());
+    }
+
+    let content = String::from_utf8_lossy(&bytes);
+    Ok(slice_text_lines(&content, start_line, end_line))
+}
+
+

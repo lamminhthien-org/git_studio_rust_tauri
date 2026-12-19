@@ -551,7 +551,11 @@ async function selectChangedFile(filePath, staged, untracked) {
       untracked,
     });
     if (reqId !== changesDiffReqId || gitState.repoRoot !== repoRoot) return;
-    renderUnifiedDiff(el.changesDiffBody, diff, filePath);
+    renderUnifiedDiff(el.changesDiffBody, diff, filePath, {
+      repoPath: repoRoot,
+      filePath,
+      rev: staged ? ':0' : null,
+    });
   } catch (err) {
     if (reqId !== changesDiffReqId || gitState.repoRoot !== repoRoot) return;
     el.changesDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';

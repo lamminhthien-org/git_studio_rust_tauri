@@ -1,10 +1,24 @@
-# Release v1.1.7
+# Release v1.1.9
 
 ## What's New
-- **Syntax Highlighting in Code Search**: Added syntax highlighting alongside search match highlights in code search results.
-- **Cross-Window Clone Sync**: Cloning a repository (including from standalone Explore windows) now emits a `repositories-changed` event so the main window automatically refreshes its repository list and opens the cloned repo tab.
+- **Expand Diff & Search Context (+20 Lines)**: Added GitHub Desktop-style expand up, expand down (20 lines at a time), and expand all (for gaps ≤ 20 lines) buttons across:
+  - **File Changes** (Unified and Split diff views, staged & unstaged)
+  - **Commit Changes** (History commit diffs, Unified and Split views)
+  - **File Search** (expand lines above and below code search match blocks)
+  - **PR Detail Review** (expand context lines directly from GitHub PR file diffs)
+- **SSH Key Login Support**: Added support for signing into GitHub accounts using SSH keys.
 
 ## Improvements & Fixes
+- Added backend `git_read_file_lines` and `pr_file_lines` commands for fast, on-demand line slicing with path-traversal and file-size guards.
+- Added GitHub Desktop-style gutter expand controls with hover highlight styling.
+- Added unit test coverage for `read_file_lines` (working tree, git rev, EOF clamping, and path traversal checks).
+
+## Included from 1.1.8
+- Added Homebrew tap publishing for macOS and Linux releases.
+
+## Included from 1.1.7
+- **Syntax Highlighting in Code Search**: Added syntax highlighting alongside search match highlights in code search results.
+- **Cross-Window Clone Sync**: Cloning a repository (including from standalone Explore windows) now emits a `repositories-changed` event so the main window automatically refreshes its repository list and opens the cloned repo tab.
 - Simplified the Git credentials banner to display the user name without the email address.
 - Removed the redundant account summary footer from the sidebar rail.
 - Updated unit tests for search, main window sync, rail, and changes views.

@@ -411,6 +411,18 @@ async fn pr_files(repo_path: String, account_id: Option<String>, number: u64) ->
 }
 
 #[tauri::command]
+async fn pr_file_lines(
+    repo_path: String,
+    account_id: Option<String>,
+    file_path: String,
+    ref_sha: String,
+    start_line: usize,
+    end_line: usize,
+) -> Result<serde_json::Value, String> {
+    pulls::file_lines(repo_path, account_id, file_path, ref_sha, start_line, end_line).await
+}
+
+#[tauri::command]
 async fn pr_submit_review(
     repo_path: String,
     account_id: Option<String>,
@@ -510,6 +522,21 @@ async fn git_read_media_preview(
 ) -> Result<git::MediaPreview, String> {
     tokio::task::spawn_blocking(move || {
         git::read_media_preview(Path::new(&repo_path), &file_path, rev.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn git_read_file_lines(
+    repo_path: String,
+    file_path: String,
+    rev: Option<String>,
+    start_line: usize,
+    end_line: usize,
+) -> Result<git::FileLinesResponse, String> {
+    tokio::task::spawn_blocking(move || {
+        git::read_file_lines(Path::new(&repo_path), &file_path, rev.as_deref(), start_line, end_line)
     })
     .await
     .map_err(|e| format!("Task error: {e}"))?
@@ -1242,6 +1269,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             git_read_media_preview,
+            git_read_file_lines,
             git_search_files,
             git_search_code,
             get_app_state,
@@ -1274,6 +1302,7 @@ pub fn run() {
             pr_set_state,
             pr_add_comment,
             pr_files,
+            pr_file_lines,
             pr_submit_review,
             pr_create,
             open_pr_window,

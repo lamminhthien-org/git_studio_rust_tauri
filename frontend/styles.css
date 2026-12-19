@@ -4344,3 +4344,96 @@ body.explore-standalone-window #ghExploreModal .ghd-dialog-explore {
   overflow-y: auto;
   padding: 16px;
 }
+
+/* ---- Diff & Search Expand Context Buttons (GitHub Desktop style) ---- */
+.git-diff-hunk-expandable,
+.git-diff-expand-bottom {
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+  min-height: 24px;
+}
+
+.git-diff-expand-controls {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  min-width: 88px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.git-diff-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 44px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.git-diff-expand-btn + .git-diff-expand-btn {
+  border-left: 1px solid var(--border);
+}
+
+.git-diff-expand-btn:hover:not(:disabled) {
+  background: var(--accent, #1f6feb);
+  color: #ffffff;
+}
+
+.git-diff-expand-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.git-diff-hunk-text {
+  display: flex;
+  align-items: center;
+  padding: 3px 10px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.git-diff-expanded-ctx {
+  background: var(--bg);
+}
+
+.pr-diff-expand-cell {
+  padding: 0 !important;
+  text-align: center;
+  vertical-align: middle;
+  background: var(--bg-subtle);
+}
+
+.pr-diff-expand-cell .git-diff-expand-btn {
+  width: 100%;
+  min-width: 32px;
+  min-height: 22px;
+}
+
+.pr-diff-expand-cell .git-diff-expand-btn + .git-diff-expand-btn {
+  width: 50%;
+}
+
+.search-expand-row {
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.search-expand-row .git-diff-expand-btn {
+  flex: 0 0 54px;
+  min-width: 54px;
+  min-height: 22px;
+  border-right: 1px solid var(--border);
+}

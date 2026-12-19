@@ -1,11 +1,20 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 
 const mockOpenFilePathContextMenu = vi.fn();
+const mockInvoke = vi.fn();
 const mockEl = {
   changesDiffBody: null,
   historyDiffBody: null,
   stashDiffBody: null,
 };
+
+vi.mock('../js/utils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    invoke: (...args) => mockInvoke(...args),
+  };
+});
 
 vi.mock('../js/branches-commits.js', () => ({
   openFilePathContextMenu: (...args) => mockOpenFilePathContextMenu(...args),
@@ -767,5 +776,63 @@ describe('parseDiffFileSection', () => {
     expect(parseDiffFileSection(['diff --git a/d1.js b/d2.js', 'deleted file mode 100644']).path).toBe('d1.js');
     expect(parseDiffFileSection(['diff --git   ']).path).toBe('Unknown file');
     expect(parseDiffFileSection([]).path).toBe('Unknown file');
+  });
+
+  it('renders expand 20 lines controls in history commit diff (unified & split) when repoRoot is set', async () => {
+    const { gitState } = await import('../js/state.js');
+    const prevRoot = gitState.repoRoot;
+    gitState.repoRoot = '/repo';
+    mockInvoke.mockResolvedValue({
+      lines: ['ctx 19', 'ctx 20'],
+      startLine: 19,
+      endLine: 20,
+      totalLines: 100,
+    });
+    try {
+      const headEl = document.createElement('div');
+      const bodyEl = document.createElement('div');
+      document.body.appendChild(headEl);
+      document.body.appendChild(bodyEl);
+
+      const diff = [
+        'commit abc1234',
+        'Author: Dev <dev@example.com>',
+        '',
+        '    Test commit',
+        'diff --git a/app.js b/app.js',
+        'index 111..222 100644',
+        '--- a/app.js',
+        '+++ b/app.js',
+        '@@ -21,3 +21,3 @@ function test() {',
+        ' line 21',
+        '-old 22',
+        '+new 22',
+        ' line 23',
+      ].join('\n');
+
+      renderHistoryCommitDiff(headEl, bodyEl, 'abc1234', diff, { headRev: 'abc1234', baseRev: 'abc1234^' });
+      const cardHead = bodyEl.querySelector('.git-diff-file-head');
+      cardHead.click();
+
+      const expandUpBtn = bodyEl.querySelector('.git-diff-expand-btn[data-expand-dir="up"]');
+      const expandDownBtn = bodyEl.querySelector('.git-diff-expand-bottom .git-diff-expand-btn[data-expand-dir="down"]');
+      expect(expandUpBtn).toBeTruthy();
+      expect(expandDownBtn).toBeTruthy();
+
+      expandUpBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(bodyEl.querySelectorAll('.git-diff-expanded-ctx').length).toBe(2);
+
+      // Toggle Split view and verify body still renders cleanly with expand buttons
+      const splitBtn = headEl.querySelector('.git-diff-split-btn');
+      splitBtn.click();
+      expect(bodyEl.querySelector('.git-diff-split-table')).toBeTruthy();
+      expect(bodyEl.querySelector('.git-diff-expand-btn[data-expand-dir="up"]')).toBeTruthy();
+      // Toggle back to unified so other tests aren't affected
+      splitBtn.click();
+    } finally {
+      gitState.repoRoot = prevRoot;
+    }
   });
 });
