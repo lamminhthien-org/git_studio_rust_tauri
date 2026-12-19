@@ -259,6 +259,20 @@ describe('branches-commits', () => {
     buttons()[0].click();
     expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('open_in_gitk', { repoPath: '/repo', filePath: 'src/new.js' });
 
+    // gitk guard: empty repoRoot is a no-op
+    const gitkCalls = window.__TAURI__.core.invoke.mock.calls.length;
+    openFilePathContextMenu(10, 20, 'src/new.js');
+    gitState.repoRoot = '';
+    buttons()[0].click();
+    gitState.repoRoot = '/repo';
+    expect(window.__TAURI__.core.invoke.mock.calls.length).toBe(gitkCalls);
+
+    // gitk failure -> toast
+    window.__TAURI__.core.invoke.mockRejectedValueOnce(new Error('no gitk'));
+    openFilePathContextMenu(10, 20, 'src/new.js');
+    buttons()[0].click();
+    await new Promise((r) => setTimeout(r, 0));
+
     // Reveal in Finder (success)
     openFilePathContextMenu(10, 20, 'old.js → src/new.js');
     buttons()[1].click();

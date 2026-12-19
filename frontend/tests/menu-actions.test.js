@@ -80,6 +80,9 @@ vi.mock('../js/utils.js', () => ({
   showToast: (...args) => mockShowToast(...args),
 }));
 
+const mockRunMergeAction = vi.fn();
+vi.mock('../js/stashes-sync.js', () => ({ runMergeAction: (...a) => mockRunMergeAction(...a) }));
+
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('menu-actions.js', () => {
@@ -481,5 +484,52 @@ describe('menu-actions.js', () => {
     await import('../js/menu-actions.js');
     await flush();
     expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('handles merge, update-from-main, compare, help links and devtools actions', async () => {
+    const mod = await import('../js/menu-actions.js');
+    document.body.innerHTML = '<div id="gitBranchPanel" class="visible"></div><div id="gitRebasePanel" class="visible"></div><div id="gitMergePanel"></div>';
+
+    mockGitState.repoRoot = '';
+    mod.handleMenuAction('merge-into-current-branch');
+    mod.handleMenuAction('update-from-main');
+    expect(mockShowToast).toHaveBeenCalledTimes(2);
+    mockGitState.repoRoot = '/repo';
+
+    mod.handleMenuAction('merge-into-current-branch');
+    expect(document.getElementById('gitMergePanel').classList.contains('visible')).toBe(true);
+    expect(document.getElementById('gitBranchPanel').classList.contains('visible')).toBe(false);
+
+    // no branches
+    mockGitState.branches = undefined;
+    mod.handleMenuAction('update-from-main');
+    expect(mockShowToast).toHaveBeenLastCalledWith('No main or master branch found', true);
+    mockGitState.branches = { remote: [], local: [] };
+    mod.handleMenuAction('update-from-main');
+    expect(mockShowToast).toHaveBeenLastCalledWith('No main or master branch found', true);
+
+    // found sources (runMergeAction invoke is mocked via utils)
+    mockGitState.branches = { remote: [{ name: 'origin/main' }], local: [] };
+    mod.handleMenuAction('update-from-main');
+    mockGitState.branches = { remote: [], local: [{ name: 'master' }] };
+    mod.handleMenuAction('update-from-main');
+    await flush();
+    expect(mockRunMergeAction).toHaveBeenCalledWith('start', 'origin/main');
+    expect(mockRunMergeAction).toHaveBeenCalledWith('start', 'master');
+    delete mockGitState.branches;
+
+    // compare
+    mod.handleMenuAction('compare-to-branch');
+    expect(mockOpenUrlInBrowser).toHaveBeenLastCalledWith('https://github.com/acme/demo/compare/main');
+    mockGitState.currentBranch = '';
+    mod.handleMenuAction('compare-to-branch');
+    expect(mockOpenUrlInBrowser).toHaveBeenLastCalledWith('https://github.com/acme/demo/compare');
+    mockGetActiveRepo.mockReturnValue({ id: 'r1', path: '/repo' });
+    mod.handleMenuAction('compare-to-branch');
+    expect(mockShowToast).toHaveBeenLastCalledWith('No GitHub remote configured for this repository', true);
+
+    ['show-user-guides', 'report-issue', 'contact-github-support', 'toggle-devtools', 'show-keyboard-shortcuts']
+      .forEach((a) => mod.handleMenuAction(a));
+    expect(mockOpenUrlInBrowser).toHaveBeenCalledTimes(5);
   });
 });

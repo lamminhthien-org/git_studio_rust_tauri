@@ -383,4 +383,43 @@ describe('stashes-sync', () => {
     });
     await refreshAllGit();
   });
+
+  it('handles runMergeAction across success, conflict, and error paths', async () => {
+    const { gitState } = await import('../js/state.js');
+    const { runMergeAction } = await import('../js/stashes-sync.js');
+    const { el } = await import('../js/dom.js');
+    const mergePanel = document.createElement('div');
+    mergePanel.className = 'visible';
+    el.mergePanel = mergePanel;
+    gitState.repoRoot = '/repo';
+
+    gitState.conflictModal.open = true;
+    window.__TAURI__.core.invoke.mockResolvedValueOnce(undefined);
+    await runMergeAction('abort');
+    expect(closeConflictModalMock).toHaveBeenCalled();
+
+    gitState.conflictModal.open = false;
+    window.__TAURI__.core.invoke.mockResolvedValueOnce(undefined);
+    await runMergeAction('start', 'dev');
+    expect(document.getElementById('toast').textContent).toBe('Merged dev');
+
+    window.__TAURI__.core.invoke.mockRejectedValueOnce(JSON.stringify({ message: 'c', hasConflicts: true }));
+    await runMergeAction('start', 'dev');
+    expect(openConflictModalMock).toHaveBeenCalledWith('merge');
+
+    gitState.conflictModal.open = true;
+    window.__TAURI__.core.invoke.mockRejectedValueOnce(JSON.stringify({ message: 'c', hasConflicts: true }));
+    await runMergeAction('continue');
+    expect(refreshConflictModalMock).toHaveBeenCalledWith('merge');
+
+    window.__TAURI__.core.invoke.mockRejectedValueOnce(new Error('merge error'));
+    await runMergeAction('start', 'dev');
+    expect(document.getElementById('toast').textContent).toBe('Merge issue: merge error');
+
+    // no merge panel element
+    el.mergePanel = null;
+    gitState.conflictModal.open = false;
+    window.__TAURI__.core.invoke.mockResolvedValueOnce(undefined);
+    await runMergeAction('start', 'dev');
+  });
 });

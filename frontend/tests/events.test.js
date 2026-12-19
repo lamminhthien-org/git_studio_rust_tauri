@@ -1075,7 +1075,7 @@ describe('events.js', () => {
     mockEl.resolverSaveBtn.onclick();
     expect(mockResolveConflictStrategy).toHaveBeenCalledWith('a.js', 'content-allow-markers', 'abc');
 
-    for (const op of ['rebase', 'cherry-pick', 'revert', 'other']) {
+    for (const op of ['rebase', 'merge', 'cherry-pick', 'revert', 'other']) {
       mockGitState.conflictModal.operation = op;
       await mockEl.conflictAbortBtn.onclick();
       await mockEl.conflictContinueBtn.onclick();

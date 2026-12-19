@@ -532,4 +532,14 @@ describe('changes', () => {
     expect(el.changesDiffHead.textContent).toBe('Select a file to view code changes');
     expect(el.changesDiffBody.textContent).toContain('Select a changed file on the left.');
   });
+
+  it('clears diff pane safely when diff elements are missing', async () => {
+    const { gitState } = await import('../js/state.js');
+    const { el } = await import('../js/dom.js');
+    const { renderChangesList } = await import('../js/changes.js');
+    gitState.repoRoot = '/repo';
+    el.changesDiffHead = null;
+    el.changesDiffBody = null;
+    expect(() => renderChangesList({ staged: [], unstaged: [], conflicts: [] })).not.toThrow();
+  });
 });

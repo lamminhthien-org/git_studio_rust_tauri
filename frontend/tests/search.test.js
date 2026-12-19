@@ -388,4 +388,13 @@ describe('search.js', () => {
     fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 }));
     expect(openFilePathContextMenuMock).toHaveBeenCalledWith(100, 200, 'src/utils.js');
   });
+
+  it('ignores context menu on search results without a file target', async () => {
+    const { runRepoSearch } = await import('../js/search.js');
+    const { el } = await import('../js/dom.js');
+    openFilePathContextMenuMock.mockClear();
+    el.searchResultsBody.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(openFilePathContextMenuMock).not.toHaveBeenCalled();
+    expect(runRepoSearch).toBeTypeOf('function');
+  });
 });

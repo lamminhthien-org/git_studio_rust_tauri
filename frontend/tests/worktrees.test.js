@@ -124,4 +124,78 @@ describe('worktrees', () => {
     await refreshGitWorktrees();
     expect(document.getElementById('toast').textContent).toBe('Worktrees error: git failed');
   });
+
+  it('worktree actions and forms', async () => {
+    document.body.innerHTML += '<div id="gitWorktreeActions"></div><div id="gitWorktreeForm"></div><button id="gitWorktreeAddBtn"></button>';
+    const { gitState } = await import('../js/state.js');
+    const { renderWorktreesList } = await import('../js/worktrees.js');
+    const inv = window.__TAURI__.core.invoke;
+    const form = () => document.getElementById('gitWorktreeForm');
+    const act = () => document.getElementById('gitWorktreeActions');
+    const btn = (root, t) => [...root.querySelectorAll('button')].find((b) => b.textContent === t);
+    gitState.repoRoot = '/repo';
+    inv.mockResolvedValue([]);
+
+    // Add form: submit and cancel
+    document.getElementById('gitWorktreeAddBtn').onclick();
+    form().querySelectorAll('input')[0].value = '/p';
+    form().querySelectorAll('input')[1].value = 'b';
+    btn(form(), 'Create').onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inv).toHaveBeenCalledWith('git_worktree_add', { repoPath: '/repo', path: '/p', branch: 'b', createBranch: true });
+    expect(form().innerHTML).toBe('');
+    document.getElementById('gitWorktreeAddBtn').onclick();
+    btn(form(), 'Cancel').onclick();
+    expect(form().innerHTML).toBe('');
+    gitState.repoRoot = '';
+    document.getElementById('gitWorktreeAddBtn').onclick();
+    expect(form().innerHTML).toBe('');
+    gitState.repoRoot = '/repo';
+
+    const run = async (wt, label, setup) => {
+      renderWorktreesList([wt]);
+      btn(act(), label).onclick();
+      if (setup) setup(form());
+      const f = form();
+      const okBtn = [...f.querySelectorAll('button')][0];
+      okBtn.onclick();
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    const wt = { path: '/w', branch: 'feat' };
+    await run(wt, 'Rename', (f) => { f.querySelector('input').value = 'new'; });
+    expect(inv).toHaveBeenCalledWith('git_worktree_rename_branch', { repoPath: '/repo', oldBranch: 'feat', newBranch: 'new' });
+    await run(wt, 'Move', (f) => { f.querySelector('input').value = '/n'; });
+    expect(inv).toHaveBeenCalledWith('git_worktree_move', { repoPath: '/repo', path: '/w', newPath: '/n' });
+    await run(wt, 'Lock', (f) => { f.querySelector('input').value = 'why'; });
+    expect(inv).toHaveBeenCalledWith('git_worktree_lock', { repoPath: '/repo', path: '/w', lock: true, reason: 'why' });
+    await run(wt, 'Delete', (f) => { f.querySelector('input').checked = true; });
+    expect(inv).toHaveBeenCalledWith('git_worktree_remove', { repoPath: '/repo', path: '/w', force: true });
+
+    // Locked -> Unlock, no branch -> no Rename
+    renderWorktreesList([{ path: '/l', isLocked: true }]);
+    expect(btn(act(), 'Rename')).toBeUndefined();
+    btn(act(), 'Unlock').onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inv).toHaveBeenCalledWith('git_worktree_lock', { repoPath: '/repo', path: '/l', lock: false, reason: '' });
+
+    // Main and bare: no actions
+    renderWorktreesList([{ path: '/m', isMain: true, branch: 'main' }]);
+    expect(act().children.length).toBe(0);
+    renderWorktreesList([{ path: '/b', isBare: true }]);
+    expect(act().children.length).toBe(0);
+
+    // Error path
+    inv.mockRejectedValueOnce(new Error('boom'));
+    renderWorktreesList([{ path: '/l', isLocked: true }]);
+    btn(act(), 'Unlock').onclick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.getElementById('toast').textContent).toBe('Worktree error: boom');
+
+    // Missing form container
+    form().remove();
+    document.getElementById('gitWorktreeAddBtn').onclick();
+    renderWorktreesList([{ path: '/l', isLocked: true }]);
+    btn(act(), 'Unlock').onclick();
+    await new Promise((r) => setTimeout(r, 0));
+  });
 });
