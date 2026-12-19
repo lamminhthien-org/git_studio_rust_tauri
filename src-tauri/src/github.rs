@@ -186,7 +186,8 @@ fn upsert_account_in_store(
     email: String,
     avatar_url: String,
     auth_method: String,
-    token: &str,
+    token: Option<&str>,
+    ssh_key_path: Option<String>,
 ) -> Result<GitHubAccount, String> {
     let mut state = load_state()?;
 
@@ -197,15 +198,20 @@ fn upsert_account_in_store(
 
     let account = if let Some(idx) = existing_idx {
         let id = state.accounts[idx].id.clone();
-        store_token(&id, token)?;
+        if let Some(tok) = token {
+            store_token(&id, tok)?;
+        }
         state.accounts[idx].name = name;
         state.accounts[idx].email = email;
         state.accounts[idx].avatar_url = avatar_url;
         state.accounts[idx].auth_method = auth_method;
+        state.accounts[idx].ssh_key_path = ssh_key_path;
         state.accounts[idx].clone()
     } else {
         let id = Uuid::new_v4().to_string();
-        store_token(&id, token)?;
+        if let Some(tok) = token {
+            store_token(&id, tok)?;
+        }
         let acct = GitHubAccount {
             id: id.clone(),
             login,
@@ -214,6 +220,7 @@ fn upsert_account_in_store(
             avatar_url,
             host,
             auth_method,
+            ssh_key_path,
             created_at: now_iso(),
         };
         state.accounts.push(acct.clone());
@@ -242,7 +249,171 @@ pub async fn login_with_pat(host: String, token: String) -> Result<GitHubAccount
             email,
             avatar_url,
             "pat".to_string(),
-            &clean_token,
+            Some(&clean_token),
+            None,
+        )
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+fn expand_tilde(path: &str) -> std::path::PathBuf {
+    let trimmed = path.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest);
+        }
+    } else if trimmed == "~" {
+        if let Some(home) = dirs::home_dir() {
+            return home;
+        }
+    }
+    std::path::PathBuf::from(trimmed)
+}
+
+pub(crate) fn parse_ssh_auth_username(output: &str) -> Option<String> {
+    // GitHub responds with:
+    // "Hi <username>! You've successfully authenticated, but GitHub does not provide shell access."
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Hi ") {
+            if let Some(excl) = rest.find('!') {
+                let candidate = rest[..excl].trim();
+                let after = &rest[excl + 1..];
+                if !candidate.is_empty()
+                    && !candidate.contains(char::is_whitespace)
+                    && after.to_lowercase().contains("successfully authenticated")
+                {
+                    return Some(candidate.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Discover private SSH keys in `~/.ssh` (excluding `.pub`, `known_hosts`, `config`, `authorized_keys`).
+pub fn list_ssh_keys() -> Vec<String> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let ssh_dir = home.join(".ssh");
+    let Ok(entries) = std::fs::read_dir(&ssh_dir) else {
+        return Vec::new();
+    };
+    let mut keys = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.ends_with(".pub")
+            || name.starts_with("known_hosts")
+            || name == "config"
+            || name == "authorized_keys"
+            || name.starts_with('.')
+        {
+            continue;
+        }
+        // Quick header check: private keys typically start with "-----BEGIN "
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if content.contains("PRIVATE KEY-----") {
+                keys.push(path.to_string_lossy().to_string());
+            }
+        }
+    }
+    keys.sort();
+    keys
+}
+
+pub async fn login_with_ssh_key(host: String, key_path: String) -> Result<GitHubAccount, String> {
+    let clean_key = key_path.trim().to_string();
+    if clean_key.is_empty() {
+        return Err("SSH private key path is required.".to_string());
+    }
+    let resolved_path = expand_tilde(&clean_key);
+    if !resolved_path.is_file() {
+        return Err(format!(
+            "SSH private key not found: {}",
+            resolved_path.display()
+        ));
+    }
+    let resolved_str = resolved_path.to_string_lossy().to_string();
+    let clean_host = normalize_host(&host);
+
+    let ssh_host = clean_host.clone();
+    let ssh_key = resolved_str.clone();
+    let login = tokio::task::spawn_blocking(move || {
+        let output = Command::new("ssh")
+            .env("PATH", crate::git::enhanced_path())
+            .args([
+                "-i",
+                &ssh_key,
+                "-o",
+                "IdentitiesOnly=yes",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=accept-new",
+                "-T",
+                &format!("git@{ssh_host}"),
+            ])
+            .output()
+            .map_err(|e| format!("Failed to run ssh: {e}"))?;
+
+        let combined = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        parse_ssh_auth_username(&combined).ok_or_else(|| {
+            let detail = combined.trim();
+            if detail.is_empty() {
+                format!("SSH authentication failed for git@{ssh_host}.")
+            } else {
+                format!("SSH authentication failed: {detail}")
+            }
+        })
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))??;
+
+    // Best-effort public profile fetch (works for public GitHub profiles without a token)
+    let mut display_name = login.clone();
+    let mut avatar_url = String::new();
+    let base = api_base_url(&clean_host);
+    if let Ok(resp) = github_request(reqwest::Method::GET, &format!("{base}/users/{login}"), None)
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(user) = resp.json::<GhUserResponse>().await {
+                if let Some(n) = user.name.filter(|s| !s.trim().is_empty()) {
+                    display_name = n;
+                }
+                if let Some(a) = user.avatar_url {
+                    avatar_url = a;
+                }
+            }
+        }
+    }
+
+    let email = format!("{login}@users.noreply.{clean_host}");
+
+    tokio::task::spawn_blocking(move || {
+        upsert_account_in_store(
+            clean_host,
+            login,
+            display_name,
+            email,
+            avatar_url,
+            "ssh".to_string(),
+            None,
+            Some(resolved_str),
         )
     })
     .await
@@ -361,7 +532,8 @@ pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
                     email,
                     avatar_url,
                     "gh_cli".to_string(),
-                    &token,
+                    Some(&token),
+                    None,
                 )
             })
             .await;
@@ -1027,6 +1199,7 @@ mod tests {
             avatar_url: String::new(),
             host: host.to_string(),
             auth_method: "pat".to_string(),
+            ssh_key_path: None,
             created_at: "2024-01-01T00:00:00Z".to_string(),
         }
     }
@@ -1530,5 +1703,38 @@ mod tests {
 
         handle.abort();
         mock_store::clear();
+    }
+
+    #[test]
+    fn parse_ssh_auth_username_extracts_login() {
+        assert_eq!(
+            parse_ssh_auth_username(
+                "Hi octocat! You've successfully authenticated, but GitHub does not provide shell access.\n"
+            ),
+            Some("octocat".to_string())
+        );
+        assert_eq!(
+            parse_ssh_auth_username(
+                "Warning: Permanently added 'github.com' to the list of known hosts.\nHi jane-doe! You've successfully authenticated, but GitHub does not provide shell access."
+            ),
+            Some("jane-doe".to_string())
+        );
+        assert_eq!(
+            parse_ssh_auth_username("git@github.com: Permission denied (publickey)."),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn login_with_ssh_key_validates_inputs() {
+        let err = login_with_ssh_key("github.com".into(), "   ".into())
+            .await
+            .unwrap_err();
+        assert!(err.contains("required"));
+
+        let err2 = login_with_ssh_key("github.com".into(), "/nonexistent/ssh/key_file".into())
+            .await
+            .unwrap_err();
+        assert!(err2.contains("not found"));
     }
 }

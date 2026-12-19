@@ -6,6 +6,36 @@ import { withLoading } from './repository.js';
 import { refreshGitStatus } from './stashes-sync.js';
 
 // ---- Multi-Account GitHub Modal ----
+async function loadSshKeySuggestions() {
+  if (!el.sshKeySuggestions) return;
+  try {
+    const keys = await invoke('github_list_ssh_keys');
+    el.sshKeySuggestions.innerHTML = '';
+    if (Array.isArray(keys)) {
+      keys.forEach((keyPath) => {
+        const opt = document.createElement('option');
+        opt.value = keyPath;
+        el.sshKeySuggestions.appendChild(opt);
+      });
+      if (el.sshKeyPathInput && !el.sshKeyPathInput.value && keys.length) {
+        el.sshKeyPathInput.value = keys[0];
+      }
+    }
+  } catch {
+    // ignore suggestion errors
+  }
+}
+
+function setAccountLoginMode(mode) {
+  const isSsh = mode === 'ssh';
+  document.querySelectorAll('[data-acct-tab]').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-acct-tab') === mode);
+  });
+  if (el.acctPatForm) el.acctPatForm.classList.toggle('hidden', isSsh);
+  if (el.acctSshForm) el.acctSshForm.classList.toggle('hidden', !isSsh);
+  if (isSsh) loadSshKeySuggestions();
+}
+
 function openAccountsModal() {
   renderAccountsList();
   el.accountsModal.classList.add('open');
@@ -72,4 +102,4 @@ function renderAccountsList() {
   });
 }
 
-export { closeAccountsModal, openAccountsModal, renderAccountsList };
+export { closeAccountsModal, openAccountsModal, renderAccountsList, setAccountLoginMode };

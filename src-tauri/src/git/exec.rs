@@ -1,5 +1,5 @@
 use super::{GitCommandOutput, GitRunOptions};
-use crate::store::{get_token, load_state, GitHubAccount};
+use crate::store::{get_token, load_state};
 use std::fs;
 use std::io::Read;
 #[cfg(unix)]
@@ -80,7 +80,19 @@ impl Drop for AskPassGuard {
     }
 }
 
-pub(super) fn resolve_account_auth(account_id: Option<&str>) -> Result<Option<(GitHubAccount, String)>, String> {
+pub(super) enum ResolvedAccountAuth {
+    Token { username: String, token: String },
+    SshKey { key_path: String },
+}
+
+pub(super) fn build_git_ssh_command(key_path: &str) -> String {
+    let escaped = key_path.replace('\'', "'\\''");
+    format!("ssh -i '{escaped}' -o IdentitiesOnly=yes -o BatchMode=yes")
+}
+
+pub(super) fn resolve_account_auth(
+    account_id: Option<&str>,
+) -> Result<Option<ResolvedAccountAuth>, String> {
     let Some(id) = account_id.filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
@@ -88,8 +100,17 @@ pub(super) fn resolve_account_auth(account_id: Option<&str>) -> Result<Option<(G
     let Some(account) = state.accounts.into_iter().find(|a| a.id == id) else {
         return Ok(None);
     };
+    if account.auth_method == "ssh" {
+        if let Some(key_path) = account.ssh_key_path.filter(|p| !p.trim().is_empty()) {
+            return Ok(Some(ResolvedAccountAuth::SshKey { key_path }));
+        }
+        return Err("SSH account is missing an SSH key path.".to_string());
+    }
     let token = get_token(&account.id)?;
-    Ok(Some((account, token)))
+    Ok(Some(ResolvedAccountAuth::Token {
+        username: account.login,
+        token,
+    }))
 }
 
 pub fn run_git(
@@ -113,17 +134,25 @@ pub fn run_git(
         cmd.env("GIT_OPTIONAL_LOCKS", "0");
     }
 
-    let _guard = if let Some((account, token)) = resolve_account_auth(opts.account_id.as_deref())? {
-        let guard = AskPassGuard::new(account.login, token)?;
-        cmd.arg("-c").arg("credential.helper=");
-        cmd.env("GIT_ASKPASS", &guard.script_path);
-        cmd.env("GIT_TERMINAL_PROMPT", "0");
-        cmd.env("GIT_STUDIO_USERNAME", &guard.username);
-        cmd.env("GIT_STUDIO_TOKEN", &guard.token);
-        Some(guard)
-    } else {
-        cmd.env("GIT_TERMINAL_PROMPT", "0");
-        None
+    let _guard = match resolve_account_auth(opts.account_id.as_deref())? {
+        Some(ResolvedAccountAuth::Token { username, token }) => {
+            let guard = AskPassGuard::new(username, token)?;
+            cmd.arg("-c").arg("credential.helper=");
+            cmd.env("GIT_ASKPASS", &guard.script_path);
+            cmd.env("GIT_TERMINAL_PROMPT", "0");
+            cmd.env("GIT_STUDIO_USERNAME", &guard.username);
+            cmd.env("GIT_STUDIO_TOKEN", &guard.token);
+            Some(guard)
+        }
+        Some(ResolvedAccountAuth::SshKey { key_path }) => {
+            cmd.env("GIT_SSH_COMMAND", build_git_ssh_command(&key_path));
+            cmd.env("GIT_TERMINAL_PROMPT", "0");
+            None
+        }
+        None => {
+            cmd.env("GIT_TERMINAL_PROMPT", "0");
+            None
+        }
     };
 
     cmd.args(args);

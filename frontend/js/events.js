@@ -13,7 +13,7 @@ import {
   switchRepoSettingsTab,
   withLoading,
 } from './repository.js';
-import { closeAccountsModal, openAccountsModal, renderAccountsList } from './accounts.js';
+import { closeAccountsModal, openAccountsModal, renderAccountsList, setAccountLoginMode } from './accounts.js';
 import { closeCloneModal, loadCloneGithubRepos, openCloneModal, renderCloneGithubRepoList, setCloneMode } from './clone.js';
 import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
 import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './history-actions.js';
@@ -183,6 +183,33 @@ el.patLoginBtn.onclick = () => withLoading(el.patLoginBtn, async () => {
     el.patLoginBtn.textContent = 'Sign In with Token';
   }
 });
+
+document.querySelectorAll('[data-acct-tab]').forEach((btn) => {
+  btn.onclick = () => setAccountLoginMode(btn.getAttribute('data-acct-tab'));
+});
+
+if (el.sshLoginBtn) {
+  el.sshLoginBtn.onclick = () => withLoading(el.sshLoginBtn, async () => {
+    const host = el.sshHostInput.value.trim() || 'github.com';
+    const keyPath = el.sshKeyPathInput.value.trim();
+    if (!keyPath) { showToast('Please enter an SSH private key path'); return; }
+    el.sshLoginBtn.disabled = true;
+    el.sshLoginBtn.textContent = 'Signing in...';
+    try {
+      const acct = await invoke('github_login_ssh', { host, keyPath });
+      const state = await invoke('get_app_state');
+      applyAppState(state);
+      renderAccountsList();
+      if (getActiveRepo()) refreshGitStatus().catch(() => {});
+      showToast('Signed in via SSH as @' + acct.login);
+    } catch (err) {
+      showToast(parseRustError(err).message);
+    } finally {
+      el.sshLoginBtn.disabled = false;
+      el.sshLoginBtn.textContent = 'Sign In with SSH Key';
+    }
+  });
+}
 
 // Clone modal events
 el.cloneModalCloseBtn.onclick = closeCloneModal;

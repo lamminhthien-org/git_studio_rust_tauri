@@ -679,6 +679,7 @@ mod tests {
             avatar_url: String::new(),
             host: host.to_string(),
             auth_method: "pat".to_string(),
+            ssh_key_path: None,
             created_at: "2024-01-01T00:00:00Z".to_string(),
         }
     }

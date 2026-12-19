@@ -46,6 +46,8 @@ pub struct GitHubAccount {
     pub avatar_url: String,
     pub host: String,
     pub auth_method: String,
+    #[serde(default)]
+    pub ssh_key_path: Option<String>,
     pub created_at: String,
 }
 

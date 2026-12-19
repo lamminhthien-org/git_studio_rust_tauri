@@ -115,4 +115,36 @@ describe('accounts', () => {
     await el.accountsList.querySelectorAll('.acct-card')[0].querySelector('.remove-acct-btn').onclick();
     expect(document.getElementById('toast').textContent).toBe('remove failed');
   });
+
+  it('switches between PAT and SSH login tabs and loads SSH key suggestions', async () => {
+    document.body.innerHTML = `
+      <div id="accountsModal">
+        <div id="accountsList"></div>
+        <button class="acct-mode-tab active" data-acct-tab="pat">PAT</button>
+        <button class="acct-mode-tab" data-acct-tab="ssh">SSH</button>
+        <div id="acctPatForm"></div>
+        <div id="acctSshForm" class="hidden">
+          <input id="sshKeyPathInput" />
+          <datalist id="sshKeySuggestions"></datalist>
+        </div>
+      </div>
+      <div id="toast"></div>
+    `;
+    const { el } = await import('../js/dom.js');
+    const { setAccountLoginMode } = await import('../js/accounts.js');
+
+    window.__TAURI__.core.invoke.mockResolvedValueOnce(['/Users/me/.ssh/id_ed25519']);
+    setAccountLoginMode('ssh');
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(el.acctPatForm.classList.contains('hidden')).toBe(true);
+    expect(el.acctSshForm.classList.contains('hidden')).toBe(false);
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('github_list_ssh_keys');
+    expect(el.sshKeyPathInput.value).toBe('/Users/me/.ssh/id_ed25519');
+    expect(el.sshKeySuggestions.querySelectorAll('option').length).toBe(1);
+
+    setAccountLoginMode('pat');
+    expect(el.acctPatForm.classList.contains('hidden')).toBe(false);
+    expect(el.acctSshForm.classList.contains('hidden')).toBe(true);
+  });
 });

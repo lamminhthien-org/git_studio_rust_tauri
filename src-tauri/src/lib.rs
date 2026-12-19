@@ -283,6 +283,16 @@ async fn github_login_pat(host: String, token: String) -> Result<GitHubAccount, 
 }
 
 #[tauri::command]
+async fn github_login_ssh(host: String, key_path: String) -> Result<GitHubAccount, String> {
+    github::login_with_ssh_key(host, key_path).await
+}
+
+#[tauri::command]
+fn github_list_ssh_keys() -> Vec<String> {
+    github::list_ssh_keys()
+}
+
+#[tauri::command]
 async fn github_import_gh_cli() -> Result<Vec<GitHubAccount>, String> {
     github::import_gh_cli_accounts().await
 }
@@ -1245,6 +1255,8 @@ pub fn run() {
             create_repository,
             publish_repository,
             github_login_pat,
+            github_login_ssh,
+            github_list_ssh_keys,
             github_import_gh_cli,
             github_remove_account,
             github_set_default_account,
@@ -1352,6 +1364,7 @@ mod tests {
             avatar_url: String::new(),
             host: "github.com".to_string(),
             auth_method: "pat".to_string(),
+            ssh_key_path: None,
             created_at: "2025-01-01T00:00:00Z".to_string(),
         }
     }

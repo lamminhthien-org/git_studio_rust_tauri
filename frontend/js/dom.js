@@ -172,6 +172,11 @@ const el = {
   patHostInput: document.getElementById('patHostInput'),
   patTokenInput: document.getElementById('patTokenInput'),
   patLoginBtn: document.getElementById('patLoginBtn'),
+  acctSshForm: document.getElementById('acctSshForm'),
+  sshHostInput: document.getElementById('sshHostInput'),
+  sshKeyPathInput: document.getElementById('sshKeyPathInput'),
+  sshKeySuggestions: document.getElementById('sshKeySuggestions'),
+  sshLoginBtn: document.getElementById('sshLoginBtn'),
 
   // Clone modal
   cloneModal: document.getElementById('cloneModal'),
