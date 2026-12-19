@@ -1,7 +1,12 @@
 # Release v1.1.3
 
-## Changes
-- Added line numbers to the code diff viewer (unified and split views).
+## What's New
+- **Keyboard Shortcuts**: Added keyboard shortcuts support (including Commit `⌘↩` / `Ctrl+Enter`, Push `⌘P` / `Ctrl+P`, and a Keyboard Shortcuts help modal via `⌘/` / `Ctrl+/` or the header `?` button).
+- **Stash Management**: Added Create Stash modal (custom stash name, include untracked `-u`, or include ignored `-a` files) and Rename Stash support.
+- **Diff Line Numbers**: Added line numbers to the code diff viewer (unified and split views).
+
+## Improvements & Fixes
+- Fixed diff highlight background colors not extending when scrolling horizontally.
 - Enhanced active/selected tab highlight contrast in the UI.
 
 ## Included from 1.1.2

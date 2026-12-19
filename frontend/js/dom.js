@@ -199,6 +199,23 @@ const el = {
   histActionCancelBtn: document.getElementById('gitHistActionCancelBtn'),
   histActionConfirmBtn: document.getElementById('gitHistActionConfirmBtn'),
 
+  // Create / Rename Stash modals
+  createStashModal: document.getElementById('gitCreateStashModal'),
+  createStashCloseBtn: document.getElementById('gitCreateStashCloseBtn'),
+  createStashCancelBtn: document.getElementById('gitCreateStashCancelBtn'),
+  createStashConfirmBtn: document.getElementById('gitCreateStashConfirmBtn'),
+  createStashMessage: document.getElementById('gitCreateStashMessage'),
+  createStashUntracked: document.getElementById('gitCreateStashUntracked'),
+  createStashAll: document.getElementById('gitCreateStashAll'),
+  createStashError: document.getElementById('gitCreateStashError'),
+  renameStashModal: document.getElementById('gitRenameStashModal'),
+  renameStashCloseBtn: document.getElementById('gitRenameStashCloseBtn'),
+  renameStashCancelBtn: document.getElementById('gitRenameStashCancelBtn'),
+  renameStashConfirmBtn: document.getElementById('gitRenameStashConfirmBtn'),
+  renameStashMessage: document.getElementById('gitRenameStashMessage'),
+  renameStashInput: document.getElementById('gitRenameStashInput'),
+  renameStashError: document.getElementById('gitRenameStashError'),
+
   // Delete branch warning modal
   renameBranchModal: document.getElementById('gitRenameBranchModal'),
   renameBranchCloseBtn: document.getElementById('gitRenameBranchCloseBtn'),

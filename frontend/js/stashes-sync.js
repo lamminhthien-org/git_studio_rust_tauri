@@ -58,16 +58,19 @@ async function refreshGitStashes() {
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px">' +
         '<span style="font-size:11px;color:var(--muted)">' + escapeHtml(s.relativeDate) + '</span>' +
         '<div style="display:flex;gap:4px">' +
+          '<button class="git-btn git-btn-sm rename-btn" title="Set stash name">Rename</button>' +
           '<button class="git-btn git-btn-sm apply-btn">Apply</button>' +
           '<button class="git-btn git-btn-sm pop-btn">Pop</button>' +
           '<button class="git-btn git-btn-danger git-btn-sm drop-btn">Drop</button>' +
         '</div>' +
       '</div>';
     row.querySelector('.git-item-name').textContent = s.message;
+    const renameBtn = row.querySelector('.rename-btn');
     const applyBtn = row.querySelector('.apply-btn');
     const popBtn = row.querySelector('.pop-btn');
     const dropBtn = row.querySelector('.drop-btn');
-    const rowBtns = [applyBtn, popBtn, dropBtn];
+    const rowBtns = [renameBtn, applyBtn, popBtn, dropBtn];
+    renameBtn.onclick = (e) => { e.stopPropagation(); openRenameStashModal(s.ref, s.message); };
     applyBtn.onclick = (e) => { e.stopPropagation(); withLoading(rowBtns, () => runStashAction('apply', s.ref)); };
     popBtn.onclick = (e) => { e.stopPropagation(); withLoading(rowBtns, () => runStashAction('pop', s.ref)); };
     dropBtn.onclick = (e) => { e.stopPropagation(); withLoading(rowBtns, () => runStashAction('drop', s.ref)); };
@@ -91,6 +94,59 @@ async function selectStash(ref) {
     if (gen !== refreshGeneration || gitState.repoRoot !== reqRepo || gitState.selectedStashRef !== ref) return;
     el.stashDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
   }
+}
+
+let renameStashTarget = '';
+
+function openCreateStashModal(defaults = {}) {
+  if (!gitState.repoRoot) return;
+  const includeAll = Boolean(defaults.includeAll);
+  const includeUntracked = includeAll ? true : (defaults.includeUntracked !== undefined ? Boolean(defaults.includeUntracked) : true);
+  el.createStashMessage.value = defaults.message || '';
+  el.createStashAll.checked = includeAll;
+  el.createStashUntracked.checked = includeUntracked;
+  el.createStashUntracked.disabled = includeAll;
+  el.createStashError.style.display = 'none';
+  el.createStashError.textContent = '';
+  el.createStashConfirmBtn.disabled = false;
+  el.createStashConfirmBtn.textContent = 'Create Stash';
+  el.createStashModal.classList.add('open');
+  setTimeout(() => {
+    el.createStashMessage.focus();
+    el.createStashMessage.select();
+  }, 0);
+}
+
+function closeCreateStashModal() {
+  el.createStashModal.classList.remove('open');
+  el.createStashConfirmBtn.disabled = false;
+  el.createStashConfirmBtn.textContent = 'Create Stash';
+}
+
+function openRenameStashModal(stashRef, currentMessage = '') {
+  if (!gitState.repoRoot || !stashRef) return;
+  renameStashTarget = stashRef;
+  el.renameStashMessage.innerHTML = 'Set a new name for stash <strong>' + escapeHtml(stashRef) + '</strong>:';
+  el.renameStashInput.value = currentMessage || '';
+  el.renameStashError.style.display = 'none';
+  el.renameStashError.textContent = '';
+  el.renameStashConfirmBtn.disabled = false;
+  el.renameStashConfirmBtn.textContent = 'Save Name';
+  el.renameStashModal.classList.add('open');
+  setTimeout(() => {
+    el.renameStashInput.focus();
+    el.renameStashInput.select();
+  }, 0);
+}
+
+function closeRenameStashModal() {
+  el.renameStashModal.classList.remove('open');
+  el.renameStashConfirmBtn.disabled = false;
+  el.renameStashConfirmBtn.textContent = 'Save Name';
+}
+
+function getRenameStashTarget() {
+  return renameStashTarget;
 }
 
 async function runStashAction(action, stashRef, overrides = {}) {
@@ -269,4 +325,19 @@ function switchGitTab(tabName) {
   }
 }
 
-export { bumpRefreshGeneration, getLastRefreshCompletedAt, refreshAllGit, refreshGitStatus, runCherryPickAction, runRebaseAction, runStashAction, switchGitTab };
+export {
+  bumpRefreshGeneration,
+  closeCreateStashModal,
+  closeRenameStashModal,
+  getLastRefreshCompletedAt,
+  getRenameStashTarget,
+  openCreateStashModal,
+  openRenameStashModal,
+  refreshAllGit,
+  refreshGitStatus,
+  runCherryPickAction,
+  runRebaseAction,
+  runStashAction,
+  selectStash,
+  switchGitTab,
+};

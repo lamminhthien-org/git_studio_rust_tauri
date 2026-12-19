@@ -1547,6 +1547,28 @@ pub fn stash_action(
         return Ok(stdout.trim().to_string());
     }
     validate_stash_ref(stash_ref)?;
+    if action == "rename" {
+        let clean_msg = message.trim();
+        if clean_msg.is_empty() {
+            return Err("Stash name cannot be empty.".to_string());
+        }
+        let (sha_out, _) = run_git(
+            &["rev-parse", "--verify", stash_ref],
+            repo_root,
+            &GitRunOptions::default(),
+        )?;
+        let sha = sha_out.trim();
+        if sha.is_empty() {
+            return Err("Could not resolve stash commit.".to_string());
+        }
+        run_git(&["stash", "drop", stash_ref], repo_root, &GitRunOptions::default())?;
+        let (stdout, _) = run_git(
+            &["stash", "store", "-m", clean_msg, sha],
+            repo_root,
+            &GitRunOptions::default(),
+        )?;
+        return Ok(stdout.trim().to_string());
+    }
     if !matches!(action, "apply" | "pop" | "drop") {
         return Err("Unsupported stash action.".to_string());
     }

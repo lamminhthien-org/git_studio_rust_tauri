@@ -20,7 +20,19 @@ import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './h
 import { closeCherryPickModal, confirmCherryPickModal, openCherryPickModal, renderCherryPickBranchList } from './cherry-pick.js';
 import { getIncludedFiles, getUnifiedChangedFiles, renderChangesList } from './changes.js';
 import { closeConflictModal, countConflictMarkerLines, refreshConflictModal, renderConflictFilesList, renderConflictHunks, resolveConflictStrategy } from './conflicts.js';
-import { refreshAllGit, refreshGitStatus, runCherryPickAction, runRebaseAction, runStashAction, switchGitTab } from './stashes-sync.js';
+import {
+  closeCreateStashModal,
+  closeRenameStashModal,
+  getRenameStashTarget,
+  openCreateStashModal,
+  refreshAllGit,
+  refreshGitStatus,
+  runCherryPickAction,
+  runRebaseAction,
+  runStashAction,
+  selectStash,
+  switchGitTab,
+} from './stashes-sync.js';
 import { refreshGitWorktrees } from './worktrees.js';
 import { closePrModal, prUI } from './pull-requests.js';
 import { EDITOR_APP_MAP, loadSettings, saveSettings } from './settings-modal.js';
@@ -881,14 +893,112 @@ el.stashAll.onchange = () => {
     el.stashUntracked.disabled = false;
   }
 };
-el.stashPushBtn.onclick = () => withLoading(el.stashPushBtn, () => runStashAction('push', 'stash@{0}'));
+el.stashPushBtn.onclick = () =>
+  openCreateStashModal({
+    message: el.stashMessage.value,
+    includeUntracked: el.stashUntracked.checked,
+    includeAll: el.stashAll.checked,
+  });
 el.changesStashAllBtn.onclick = () =>
-  withLoading(el.changesStashAllBtn, () => runStashAction('push', 'stash@{0}', {
+  openCreateStashModal({
     message: '',
     includeUntracked: true,
     includeAll: false,
-    toast: 'All changes stashed',
-  }));
+  });
+
+// Create Stash modal events
+el.createStashAll.onchange = () => {
+  if (el.createStashAll.checked) {
+    el.createStashUntracked.checked = true;
+    el.createStashUntracked.disabled = true;
+  } else {
+    el.createStashUntracked.disabled = false;
+  }
+};
+el.createStashCloseBtn.onclick = closeCreateStashModal;
+el.createStashCancelBtn.onclick = closeCreateStashModal;
+el.createStashModal.onclick = (e) => {
+  if (e.target === el.createStashModal) closeCreateStashModal();
+};
+el.createStashMessage.onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    el.createStashConfirmBtn.click();
+  }
+};
+el.createStashConfirmBtn.onclick = () => withLoading(el.createStashConfirmBtn, async () => {
+  const message = el.createStashMessage.value.trim();
+  const includeUntracked = el.createStashUntracked.checked;
+  const includeAll = el.createStashAll.checked;
+  el.createStashConfirmBtn.disabled = true;
+  el.createStashConfirmBtn.textContent = 'Creating…';
+  el.createStashError.style.display = 'none';
+  try {
+    await invoke('git_stash_action', {
+      repoPath: gitState.repoRoot,
+      action: 'push',
+      stashRef: 'stash@{0}',
+      message,
+      includeUntracked,
+      includeAll,
+    });
+    el.stashMessage.value = '';
+    closeCreateStashModal();
+    await refreshAllGit();
+    showToast(message ? ('Stashed: ' + message) : 'Changes stashed');
+  } catch (err) {
+    el.createStashConfirmBtn.disabled = false;
+    el.createStashConfirmBtn.textContent = 'Create Stash';
+    el.createStashError.textContent = parseRustError(err).message;
+    el.createStashError.style.display = 'block';
+  }
+});
+
+// Rename Stash modal events
+el.renameStashCloseBtn.onclick = closeRenameStashModal;
+el.renameStashCancelBtn.onclick = closeRenameStashModal;
+el.renameStashModal.onclick = (e) => {
+  if (e.target === el.renameStashModal) closeRenameStashModal();
+};
+el.renameStashInput.onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    el.renameStashConfirmBtn.click();
+  }
+};
+el.renameStashConfirmBtn.onclick = () => withLoading(el.renameStashConfirmBtn, async () => {
+  const stashRef = getRenameStashTarget();
+  const newName = el.renameStashInput.value.trim();
+  if (!newName) {
+    el.renameStashError.textContent = 'Please enter a stash name.';
+    el.renameStashError.style.display = 'block';
+    el.renameStashInput.focus();
+    return;
+  }
+  el.renameStashConfirmBtn.disabled = true;
+  el.renameStashConfirmBtn.textContent = 'Saving…';
+  el.renameStashError.style.display = 'none';
+  const wasSelected = gitState.selectedStashRef === stashRef;
+  try {
+    await invoke('git_stash_action', {
+      repoPath: gitState.repoRoot,
+      action: 'rename',
+      stashRef,
+      message: newName,
+      includeUntracked: false,
+      includeAll: false,
+    });
+    closeRenameStashModal();
+    await refreshAllGit();
+    if (wasSelected) selectStash('stash@{0}');
+    showToast('Stash renamed to "' + newName + '"');
+  } catch (err) {
+    el.renameStashConfirmBtn.disabled = false;
+    el.renameStashConfirmBtn.textContent = 'Save Name';
+    el.renameStashError.textContent = parseRustError(err).message;
+    el.renameStashError.style.display = 'block';
+  }
+});
 
 el.selectionCherryPickBtn.onclick = () => {
   const selected = getSelectedCommitsChronological();
@@ -1074,6 +1184,8 @@ document.addEventListener('keydown', (e) => {
     }
     if (prUI.modal.classList.contains('open')) closePrModal();
     else if (el.commitContextMenu.classList.contains('open')) closeCommitContextMenu();
+    else if (el.createStashModal.classList.contains('open')) closeCreateStashModal();
+    else if (el.renameStashModal.classList.contains('open')) closeRenameStashModal();
     else if (el.renameBranchModal.classList.contains('open')) closeRenameBranchModal();
     else if (el.deleteBranchModal.classList.contains('open')) closeDeleteBranchModal();
     else if (gitState.historyActionModal.open) closeHistoryActionModal();
