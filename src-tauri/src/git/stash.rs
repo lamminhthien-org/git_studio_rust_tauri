@@ -115,6 +115,71 @@ pub fn list_worktrees(repo_root: &Path) -> Result<Vec<WorktreeInfo>, String> {
     Ok(parse_worktree_porcelain(&stdout, repo_root))
 }
 
+pub fn add_worktree(
+    repo_root: &Path,
+    path: &str,
+    branch: &str,
+    create_branch: bool,
+) -> Result<(), String> {
+    let path = path.trim();
+    let branch = branch.trim();
+    if path.is_empty() {
+        return Err("Worktree path is required".to_string());
+    }
+    let mut args: Vec<&str> = vec!["worktree", "add"];
+    if create_branch {
+        if branch.is_empty() {
+            return Err("Branch name is required".to_string());
+        }
+        args.extend(["-b", branch, path]);
+    } else {
+        args.push(path);
+        if !branch.is_empty() {
+            args.push(branch);
+        }
+    }
+    run_git(&args, repo_root, &GitRunOptions::default())?;
+    Ok(())
+}
+
+pub fn move_worktree(repo_root: &Path, path: &str, new_path: &str) -> Result<(), String> {
+    if new_path.trim().is_empty() {
+        return Err("New path is required".to_string());
+    }
+    run_git(
+        &["worktree", "move", path, new_path.trim()],
+        repo_root,
+        &GitRunOptions::default(),
+    )?;
+    Ok(())
+}
+
+pub fn lock_worktree(
+    repo_root: &Path,
+    path: &str,
+    lock: bool,
+    reason: &str,
+) -> Result<(), String> {
+    let reason = reason.trim();
+    let mut args: Vec<&str> = vec!["worktree", if lock { "lock" } else { "unlock" }];
+    if lock && !reason.is_empty() {
+        args.extend(["--reason", reason]);
+    }
+    args.push(path);
+    run_git(&args, repo_root, &GitRunOptions::default())?;
+    Ok(())
+}
+
+pub fn remove_worktree(repo_root: &Path, path: &str, force: bool) -> Result<(), String> {
+    let mut args: Vec<&str> = vec!["worktree", "remove"];
+    if force {
+        args.push("--force");
+    }
+    args.push(path);
+    run_git(&args, repo_root, &GitRunOptions::default())?;
+    Ok(())
+}
+
 pub fn list_stashes(repo_root: &Path) -> Result<Vec<StashInfo>, String> {
     let (stdout, _) = run_git(
         &["stash", "list", "--format=%gd%x1f%gs%x1f%ar%x1e"],

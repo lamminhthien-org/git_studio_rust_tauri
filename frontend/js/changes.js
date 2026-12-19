@@ -303,7 +303,17 @@ function renderChangesList(status) {
 
   if (!total) {
     list.innerHTML = '<div class="git-empty">Working tree clean — no local changes.</div>';
+    clearSelectedFileDiff();
     return;
+  }
+
+  if (gitState.selectedFile) {
+    const stillChanged =
+      currentPaths.has(gitState.selectedFile.path) ||
+      conflicts.some((item) => item.path === gitState.selectedFile.path);
+    if (!stillChanged) {
+      clearSelectedFileDiff();
+    }
   }
 
   const frag = document.createDocumentFragment();
@@ -548,15 +558,23 @@ async function selectChangedFile(filePath, staged, untracked) {
   }
 }
 
+function clearSelectedFileDiff() {
+  changesDiffReqId += 1;
+  gitState.selectedFile = null;
+  if (el.changesDiffHead) {
+    el.changesDiffHead.textContent = 'Select a file to view code changes';
+  }
+  if (el.changesDiffBody) {
+    el.changesDiffBody.innerHTML = '<div class="git-empty">Select a changed file on the left.</div>';
+  }
+}
+
 async function discardFile(filePath, untracked) {
   if (!confirm('Discard changes to ' + filePath + '?')) return;
   try {
     await invoke('git_discard', { repoPath: gitState.repoRoot, filePath, untracked });
     if (gitState.selectedFile && gitState.selectedFile.path === filePath) {
-      changesDiffReqId += 1;
-      gitState.selectedFile = null;
-      el.changesDiffHead.textContent = 'Select a file to view code changes';
-      el.changesDiffBody.innerHTML = '<div class="git-empty">Select a changed file on the left.</div>';
+      clearSelectedFileDiff();
     }
     await refreshGitStatus();
     showToast('Discarded changes in ' + filePath);

@@ -486,4 +486,50 @@ describe('changes', () => {
       filterCountDeleted: saved.fDel,
     });
   });
+
+  it('clears stale diff pane when working tree becomes clean or selected file disappears', async () => {
+    const { gitState } = await import('../js/state.js');
+    const { el } = await import('../js/dom.js');
+    const { renderChangesList } = await import('../js/changes.js');
+
+    gitState.repoRoot = '/repo';
+    renderChangesList({
+      staged: [],
+      unstaged: [
+        { path: 'README.md', status: 'M' },
+        { path: 'other.js', status: 'M' },
+      ],
+      conflicts: [],
+    });
+
+    const readmeRow = el.changesList.querySelector('.changes-file-row[data-path="README.md"]');
+    window.__TAURI__.core.invoke.mockResolvedValueOnce('diff --git a/README.md b/README.md');
+    readmeRow.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(gitState.selectedFile?.path).toBe('README.md');
+    expect(el.changesDiffHead.textContent).toBe('README.md (unstaged)');
+
+    // Selected file removed while another file remains changed -> diff pane cleared
+    renderChangesList({
+      staged: [],
+      unstaged: [{ path: 'other.js', status: 'M' }],
+      conflicts: [],
+    });
+    expect(gitState.selectedFile).toBeNull();
+    expect(el.changesDiffHead.textContent).toBe('Select a file to view code changes');
+    expect(el.changesDiffBody.textContent).toContain('Select a changed file on the left.');
+
+    // Select remaining file, then working tree becomes clean -> diff pane cleared
+    const otherRow = el.changesList.querySelector('.changes-file-row[data-path="other.js"]');
+    window.__TAURI__.core.invoke.mockResolvedValueOnce('diff --git a/other.js b/other.js');
+    otherRow.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(gitState.selectedFile?.path).toBe('other.js');
+    expect(el.changesDiffHead.textContent).toBe('other.js (unstaged)');
+
+    renderChangesList({ staged: [], unstaged: [], conflicts: [] });
+    expect(gitState.selectedFile).toBeNull();
+    expect(el.changesDiffHead.textContent).toBe('Select a file to view code changes');
+    expect(el.changesDiffBody.textContent).toContain('Select a changed file on the left.');
+  });
 });

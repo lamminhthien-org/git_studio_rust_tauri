@@ -738,6 +738,56 @@ async fn git_worktrees(repo_path: String) -> Result<Vec<WorktreeInfo>, String> {
 }
 
 #[tauri::command]
+async fn git_worktree_add(
+    repo_path: String,
+    path: String,
+    branch: String,
+    create_branch: bool,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        git::add_worktree(Path::new(&repo_path), &path, &branch, create_branch)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn git_worktree_move(
+    repo_path: String,
+    path: String,
+    new_path: String,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        git::move_worktree(Path::new(&repo_path), &path, &new_path)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn git_worktree_lock(
+    repo_path: String,
+    path: String,
+    lock: bool,
+    reason: String,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        git::lock_worktree(Path::new(&repo_path), &path, lock, &reason)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn git_worktree_remove(repo_path: String, path: String, force: bool) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        git::remove_worktree(Path::new(&repo_path), &path, force)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
 async fn git_stash_diff(repo_path: String, stash_ref: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || git::get_stash_diff(Path::new(&repo_path), &stash_ref))
         .await
@@ -1219,6 +1269,10 @@ pub fn run() {
             git_fetch_or_pull,
             git_stashes,
             git_worktrees,
+            git_worktree_add,
+            git_worktree_move,
+            git_worktree_lock,
+            git_worktree_remove,
             git_stash_diff,
             git_stash_action,
             git_cherry_pick,

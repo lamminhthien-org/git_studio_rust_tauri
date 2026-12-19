@@ -14,6 +14,7 @@ function worktreeLabel(wt) {
 
 function renderWorktreeDetails(wt) {
   if (!el.worktreeDetailHead || !el.worktreeDetailBody) return;
+  renderWorktreeActions(wt);
   if (!wt) {
     el.worktreeDetailHead.textContent = 'Select a worktree to inspect';
     el.worktreeDetailBody.innerHTML =
@@ -96,6 +97,131 @@ function renderWorktreesList(worktrees) {
 
   renderWorktreeDetails(active);
 }
+
+async function runWorktreeOp(cmd, args, okMsg) {
+  try {
+    await invoke(cmd, { repoPath: gitState.repoRoot, ...args });
+    showToast(okMsg);
+    clearForm();
+    await refreshGitWorktrees();
+  } catch (err) {
+    showToast('Worktree error: ' + parseRustError(err).message);
+  }
+}
+
+function clearForm() {
+  const f = document.getElementById('gitWorktreeForm');
+  if (f) f.innerHTML = '';
+}
+
+function showForm(title, fields, submitLabel, onSubmit) {
+  const f = document.getElementById('gitWorktreeForm');
+  if (!f) return;
+  f.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'worktree-detail-card';
+  const h = document.createElement('div');
+  h.innerHTML = `<strong>${escapeHtml(title)}</strong>`;
+  box.appendChild(h);
+  const inputs = {};
+  fields.forEach((fd) => {
+    const row = document.createElement('div');
+    row.className = 'worktree-detail-row';
+    const label = document.createElement('label');
+    label.textContent = fd.label + ' ';
+    const input = document.createElement('input');
+    input.type = fd.type || 'text';
+    if (fd.type === 'checkbox') input.checked = !!fd.value;
+    else input.value = fd.value || '';
+    input.style.width = fd.type === 'checkbox' ? 'auto' : '70%';
+    label.appendChild(input);
+    row.appendChild(label);
+    box.appendChild(row);
+    inputs[fd.name] = input;
+  });
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'git-btn';
+  ok.textContent = submitLabel;
+  ok.onclick = () => {
+    const vals = {};
+    for (const k in inputs) {
+      vals[k] = inputs[k].type === 'checkbox' ? inputs[k].checked : inputs[k].value;
+    }
+    onSubmit(vals);
+  };
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'git-btn';
+  cancel.textContent = 'Cancel';
+  cancel.onclick = clearForm;
+  box.append(ok, cancel);
+  f.appendChild(box);
+}
+
+function showAddForm() {
+  if (!gitState.repoRoot) return;
+  showForm(
+    'New worktree',
+    [
+      { name: 'path', label: 'Path' },
+      { name: 'branch', label: 'Branch' },
+      { name: 'createBranch', label: 'Create new branch', type: 'checkbox', value: true },
+    ],
+    'Create',
+    (v) =>
+      runWorktreeOp(
+        'git_worktree_add',
+        { path: v.path, branch: v.branch, createBranch: v.createBranch },
+        'Worktree created',
+      ),
+  );
+}
+
+function renderWorktreeActions(wt) {
+  const box = document.getElementById('gitWorktreeActions');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!wt || wt.isBare) return;
+  const mk = (text, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'git-btn';
+    b.textContent = text;
+    b.onclick = fn;
+    box.appendChild(b);
+    return b;
+  };
+  if (!wt.isMain) {
+    mk('Move', () =>
+      showForm('Move worktree', [{ name: 'newPath', label: 'New path', value: wt.path }], 'Move', (v) =>
+        runWorktreeOp('git_worktree_move', { path: wt.path, newPath: v.newPath }, 'Worktree moved'),
+      ),
+    );
+    if (wt.isLocked) {
+      mk('Unlock', () =>
+        runWorktreeOp('git_worktree_lock', { path: wt.path, lock: false, reason: '' }, 'Worktree unlocked'),
+      );
+    } else {
+      mk('Lock', () =>
+        showForm('Lock worktree', [{ name: 'reason', label: 'Reason' }], 'Lock', (v) =>
+          runWorktreeOp('git_worktree_lock', { path: wt.path, lock: true, reason: v.reason }, 'Worktree locked'),
+        ),
+      );
+    }
+    mk('Delete', () =>
+      showForm(
+        `Delete worktree ${wt.path}?`,
+        [{ name: 'force', label: 'Force (discard changes)', type: 'checkbox' }],
+        'Delete',
+        (v) => runWorktreeOp('git_worktree_remove', { path: wt.path, force: v.force }, 'Worktree deleted'),
+      ),
+    );
+  }
+}
+
+const addBtn = document.getElementById('gitWorktreeAddBtn');
+if (addBtn) addBtn.onclick = showAddForm;
 
 async function refreshGitWorktrees() {
   if (!gitState.repoRoot) {
