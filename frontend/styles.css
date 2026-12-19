@@ -1857,20 +1857,31 @@ html, body {
 .syn-punctuation { color: var(--syn-punctuation); }
 
 /* Split (side-by-side) diff view */
+.git-diff-split .git-diff-file {
+  overflow: clip;
+}
+.git-diff-split .git-diff-file-body {
+  overflow-x: visible;
+}
 .git-diff-split-table {
   display: flex;
   flex-direction: column;
   width: 100%;
   min-width: 0;
+  --split-scroll-left: 0px;
+  --split-scroll-right: 0px;
 }
 .git-diff-split-full {
   padding: 0 14px;
   white-space: pre;
-  overflow-x: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wrap-lines .git-diff-split-full {
   white-space: pre-wrap;
   word-break: break-word;
+  overflow: visible;
+  text-overflow: clip;
 }
 .git-diff-split-row {
   display: grid;
@@ -1882,7 +1893,7 @@ html, body {
   display: flex;
   align-items: stretch;
   min-width: 0;
-  overflow-x: auto;
+  overflow: hidden;
 }
 .git-diff-split-left {
   border-right: 1px solid var(--border);
@@ -1903,12 +1914,74 @@ html, body {
 .git-diff-split-code {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0;
   white-space: pre;
+  overflow: hidden;
+}
+.git-diff-split-code-inner {
+  display: inline-block;
+  min-width: 100%;
+  padding: 0 10px;
+  box-sizing: border-box;
+  will-change: transform;
+}
+.git-diff-split-left .git-diff-split-code-inner {
+  transform: translateX(calc(-1 * var(--split-scroll-left, 0px)));
+}
+.git-diff-split-right .git-diff-split-code-inner {
+  transform: translateX(calc(-1 * var(--split-scroll-right, 0px)));
 }
 .wrap-lines .git-diff-split-code {
+  padding: 0 10px;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow: visible;
+}
+.wrap-lines .git-diff-split-code-inner {
+  display: inline;
+  min-width: 0;
+  padding: 0;
+  transform: none;
+  will-change: auto;
+}
+.git-diff-split-hscroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  background: var(--bg-canvas, var(--bg));
+  border-top: 1px solid var(--border);
+}
+.git-diff-split-hscroll.visible {
+  display: grid;
+}
+.wrap-lines .git-diff-split-hscroll {
+  display: none;
+}
+.git-diff-split-hscroll-side {
+  display: flex;
+  min-width: 0;
+}
+.git-diff-split-hscroll-side.left {
+  border-right: 1px solid var(--border);
+}
+.git-diff-split-hscroll-gutter {
+  flex: 0 0 44px;
+  border-right: 1px solid var(--border-subtle, var(--border));
+  background: var(--bg-subtle);
+}
+.git-diff-split-hscroll-track {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-height: 14px;
+}
+.git-diff-split-hscroll-spacer {
+  height: 1px;
+  pointer-events: none;
 }
 .git-empty {
   padding: 24px;
@@ -2191,11 +2264,30 @@ html, body {
   border-bottom-color: var(--accent);
   background: var(--accent-subtle);
 }
+.hidden {
+  display: none !important;
+}
 .acct-form {
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.ssh-gen-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+}
+.ssh-pubkey-output {
+  font-family: var(--mono);
+  font-size: 11px;
+  resize: vertical;
+  min-height: 54px;
+  word-break: break-all;
 }
 .form-row {
   display: flex;

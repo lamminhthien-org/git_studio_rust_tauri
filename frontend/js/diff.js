@@ -40,6 +40,19 @@ function closeDiffOptionsMenu() {
   }
 }
 
+const splitScrollSyncers = new WeakMap();
+
+function syncSplitTableScroll(tableEl) {
+  const fn = tableEl && splitScrollSyncers.get(tableEl);
+  if (typeof fn === 'function') fn();
+}
+
+function syncAllSplitTablesScroll() {
+  /* v8 ignore next */
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.git-diff-split-table').forEach((tbl) => syncSplitTableScroll(tbl));
+}
+
 function syncDiffWrapUI() {
   /* v8 ignore next */
   if (typeof document === 'undefined') return;
@@ -51,6 +64,7 @@ function syncDiffWrapUI() {
     btn.classList.toggle('active', diffWrapLines);
     btn.setAttribute('aria-pressed', diffWrapLines ? 'true' : 'false');
   });
+  syncAllSplitTablesScroll();
 }
 
 function toggleDiffWrapLines() {
@@ -263,7 +277,10 @@ function createSplitContextRow(oldNum, newNum, text, lang) {
 
     const codeEl = document.createElement('span');
     codeEl.className = 'git-diff-split-code';
-    codeEl.innerHTML = text ? highlightCodeLine(text, lang) : ' ';
+    const innerEl = document.createElement('span');
+    innerEl.className = 'git-diff-split-code-inner';
+    innerEl.innerHTML = text ? highlightCodeLine(text, lang) : ' ';
+    codeEl.appendChild(innerEl);
 
     side.appendChild(numEl);
     side.appendChild(codeEl);
@@ -417,6 +434,7 @@ function buildHunkExpandRow(row, lang, expandCtx, isSplit) {
         prevOldEnd += lines.length;
         if (!useOldSide) prevNewEnd += lines.length;
       }
+      if (isSplit) syncSplitTableScroll(div.closest('.git-diff-split-table'));
     } catch (_) {
       // Ignore read errors (e.g. binary or deleted file without rev)
     } finally {
@@ -488,6 +506,7 @@ function buildBottomExpandRow(row, lang, expandCtx, isSplit) {
         div.before(frag);
         if (lastOldEnd > 0) lastOldEnd += lines.length;
         if (!useOldSide) lastNewEnd += lines.length;
+        if (isSplit) syncSplitTableScroll(div.closest('.git-diff-split-table'));
       }
       if (!lines.length || (resp && resp.endLine >= resp.totalLines)) {
         div.remove();
@@ -567,13 +586,14 @@ function buildDiffLinesFragment(rows, start = 0, end = rows.length, filePath = '
   return frag;
 }
 
-function renderChunkedDiff(container, rows, { wrapperClass, unitLabel, buildFragment, shouldContinue }) {
+function renderChunkedDiff(container, rows, { wrapperClass, unitLabel, buildFragment, shouldContinue, onInit, onUpdate }) {
   const total = rows.length;
   let rendered = Math.min(total, MAX_INITIAL_DIFF_LINES);
   const wrap = document.createElement('div');
   wrap.className = wrapperClass;
   wrap.appendChild(buildFragment(rows, 0, rendered));
   container.appendChild(wrap);
+  if (typeof onInit === 'function') onInit(wrap);
 
   if (rendered >= total) return;
 
@@ -613,6 +633,7 @@ function renderChunkedDiff(container, rows, { wrapperClass, unitLabel, buildFrag
     const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
     wrap.appendChild(buildFragment(rows, rendered, nextEnd));
     rendered = nextEnd;
+    if (typeof onUpdate === 'function') onUpdate(wrap);
     updateBar();
   };
 
@@ -628,6 +649,7 @@ function renderChunkedDiff(container, rows, { wrapperClass, unitLabel, buildFrag
       const nextEnd = Math.min(total, rendered + MAX_INITIAL_DIFF_LINES);
       wrap.appendChild(buildFragment(rows, rendered, nextEnd));
       rendered = nextEnd;
+      if (typeof onUpdate === 'function') onUpdate(wrap);
       if (rendered >= total) {
         bar.remove();
       } else {
@@ -836,11 +858,14 @@ function buildSplitDiffFragment(rows, start = 0, end = rows.length, filePath = '
 
       const codeEl = document.createElement('span');
       codeEl.className = 'git-diff-split-code';
+      const innerEl = document.createElement('span');
+      innerEl.className = 'git-diff-split-code-inner';
       if (cell && cell.text) {
-        codeEl.innerHTML = highlightCodeLine(cell.text, lang);
+        innerEl.innerHTML = highlightCodeLine(cell.text, lang);
       } else {
-        codeEl.textContent = ' ';
+        innerEl.textContent = ' ';
       }
+      codeEl.appendChild(innerEl);
 
       side.appendChild(numEl);
       side.appendChild(codeEl);
@@ -854,6 +879,115 @@ function buildSplitDiffFragment(rows, start = 0, end = rows.length, filePath = '
   return frag;
 }
 
+function setupSplitHorizontalScroll(tableEl) {
+  if (!tableEl) return;
+  const hscrollBar = document.createElement('div');
+  hscrollBar.className = 'git-diff-split-hscroll';
+
+  const makeSide = (sideName) => {
+    const side = document.createElement('div');
+    side.className = 'git-diff-split-hscroll-side ' + sideName;
+    const gutter = document.createElement('span');
+    gutter.className = 'git-diff-split-hscroll-gutter';
+    const track = document.createElement('div');
+    track.className = 'git-diff-split-hscroll-track';
+    const spacer = document.createElement('div');
+    spacer.className = 'git-diff-split-hscroll-spacer';
+    track.appendChild(spacer);
+    side.appendChild(gutter);
+    side.appendChild(track);
+    return { side, track, spacer };
+  };
+
+  const left = makeSide('left');
+  const right = makeSide('right');
+  hscrollBar.appendChild(left.side);
+  hscrollBar.appendChild(right.side);
+  tableEl.appendChild(hscrollBar);
+
+  const applySide = (cssVar, track, spacer, maxWidth, viewport) => {
+    const overflows = viewport > 0 && maxWidth > viewport + 1;
+    spacer.style.width = (overflows ? maxWidth : 0) + 'px';
+    if (!overflows) {
+      track.scrollLeft = 0;
+      tableEl.style.setProperty(cssVar, '0px');
+    } else {
+      tableEl.style.setProperty(cssVar, track.scrollLeft + 'px');
+    }
+    return overflows;
+  };
+
+  const measureSide = (selector) => {
+    let maxWidth = 0;
+    let viewport = 0;
+    const cells = tableEl.querySelectorAll(selector);
+    for (const codeEl of cells) {
+      if (!viewport && codeEl.clientWidth) viewport = codeEl.clientWidth;
+      const inner = codeEl.firstElementChild;
+      const w = inner ? Math.max(inner.scrollWidth, inner.offsetWidth) : codeEl.scrollWidth;
+      if (w > maxWidth) maxWidth = w;
+    }
+    return { maxWidth, viewport };
+  };
+
+  const syncMetrics = () => {
+    if (!tableEl.isConnected) return;
+    if (tableEl.lastElementChild !== hscrollBar) {
+      tableEl.appendChild(hscrollBar);
+    }
+    if (diffWrapLines) {
+      hscrollBar.classList.remove('visible');
+      left.track.scrollLeft = 0;
+      right.track.scrollLeft = 0;
+      tableEl.style.setProperty('--split-scroll-left', '0px');
+      tableEl.style.setProperty('--split-scroll-right', '0px');
+      return;
+    }
+    const leftM = measureSide('.git-diff-split-left .git-diff-split-code');
+    const rightM = measureSide('.git-diff-split-right .git-diff-split-code');
+    const leftOverflows = applySide('--split-scroll-left', left.track, left.spacer, leftM.maxWidth, leftM.viewport);
+    const rightOverflows = applySide('--split-scroll-right', right.track, right.spacer, rightM.maxWidth, rightM.viewport);
+    hscrollBar.classList.toggle('visible', leftOverflows || rightOverflows);
+  };
+
+  left.track.addEventListener('scroll', () => {
+    tableEl.style.setProperty('--split-scroll-left', left.track.scrollLeft + 'px');
+  }, { passive: true });
+  right.track.addEventListener('scroll', () => {
+    tableEl.style.setProperty('--split-scroll-right', right.track.scrollLeft + 'px');
+  }, { passive: true });
+
+  tableEl.addEventListener('wheel', (e) => {
+    if (diffWrapLines) return;
+    const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    if (!dx) return;
+    const cell = e.target && e.target.closest ? e.target.closest('.git-diff-split-left, .git-diff-split-right') : null;
+    if (!cell) return;
+    const isLeft = cell.classList.contains('git-diff-split-left');
+    const track = isLeft ? left.track : right.track;
+    const maxScroll = track.scrollWidth - track.clientWidth;
+    if (maxScroll <= 0) return;
+    const next = Math.max(0, Math.min(maxScroll, track.scrollLeft + dx));
+    if (next !== track.scrollLeft) {
+      track.scrollLeft = next;
+      tableEl.style.setProperty(isLeft ? '--split-scroll-left' : '--split-scroll-right', next + 'px');
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  splitScrollSyncers.set(tableEl, syncMetrics);
+  syncMetrics();
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(syncMetrics);
+  }
+  /* v8 ignore start */
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(syncMetrics);
+    ro.observe(tableEl);
+  }
+  /* v8 ignore stop */
+}
+
 function renderSplitDiffChunked(container, lines, shouldContinue, filePath = '', expandCtx = null) {
   const rows = parseSplitDiffRows(lines);
   if (expandCtx) annotateHunkRows(rows, true, true);
@@ -862,6 +996,8 @@ function renderSplitDiffChunked(container, lines, shouldContinue, filePath = '',
     unitLabel: 'rows',
     buildFragment: (r, start, end) => buildSplitDiffFragment(r, start, end, filePath, expandCtx),
     shouldContinue,
+    onInit: setupSplitHorizontalScroll,
+    onUpdate: syncSplitTableScroll,
   });
 }
 

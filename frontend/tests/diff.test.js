@@ -835,4 +835,102 @@ describe('parseDiffFileSection', () => {
       gitState.repoRoot = prevRoot;
     }
   });
+
+  it('syncs split mode horizontal scrollbars, wheel scrolling, and wrap toggling', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    mockEl.changesDiffBody = container;
+    const splitBtn = changesSplitBtn;
+    const wrapBtn = changesWrapBtn;
+
+    // Ensure wrap is OFF and split is ON
+    if (container.classList.contains('wrap-lines')) wrapBtn.click();
+    if (!container.classList.contains('git-diff-split')) splitBtn.click();
+
+    const diff = [
+      'diff --git a/long.md b/long.md',
+      '--- a/long.md',
+      '+++ b/long.md',
+      '@@ -1,2 +1,2 @@',
+      '-' + 'a'.repeat(200),
+      '+' + 'b'.repeat(240),
+      ' short',
+    ].join('\n');
+
+    renderUnifiedDiff(container, diff, 'long.md');
+    const table = container.querySelector('.git-diff-split-table');
+    const hscroll = table.querySelector('.git-diff-split-hscroll');
+    const leftTrack = table.querySelector('.git-diff-split-hscroll-side.left .git-diff-split-hscroll-track');
+    const rightTrack = table.querySelector('.git-diff-split-hscroll-side.right .git-diff-split-hscroll-track');
+    const leftSpacer = leftTrack.querySelector('.git-diff-split-hscroll-spacer');
+    const rightSpacer = rightTrack.querySelector('.git-diff-split-hscroll-spacer');
+    const leftCode = table.querySelector('.git-diff-split-left .git-diff-split-code');
+    const rightCode = table.querySelector('.git-diff-split-right .git-diff-split-code');
+    expect(hscroll).toBeTruthy();
+    expect(leftCode.querySelector('.git-diff-split-code-inner')).toBeTruthy();
+
+    // Stub layout metrics (jsdom defaults clientWidth/scrollWidth to 0)
+    Object.defineProperty(leftCode, 'clientWidth', { value: 300, configurable: true });
+    Object.defineProperty(leftCode.firstElementChild, 'scrollWidth', { value: 900, configurable: true });
+    Object.defineProperty(leftCode.firstElementChild, 'offsetWidth', { value: 900, configurable: true });
+    Object.defineProperty(rightCode, 'clientWidth', { value: 300, configurable: true });
+    Object.defineProperty(rightCode.firstElementChild, 'scrollWidth', { value: 1100, configurable: true });
+    Object.defineProperty(rightCode.firstElementChild, 'offsetWidth', { value: 1100, configurable: true });
+    Object.defineProperty(leftTrack, 'clientWidth', { value: 300, configurable: true });
+    Object.defineProperty(leftTrack, 'scrollWidth', { value: 900, configurable: true });
+    Object.defineProperty(rightTrack, 'clientWidth', { value: 300, configurable: true });
+    Object.defineProperty(rightTrack, 'scrollWidth', { value: 1100, configurable: true });
+
+    // Trigger sync via wrap toggle OFF -> ON -> OFF
+    wrapBtn.click(); // wrap ON -> hides hscroll and resets offsets
+    expect(hscroll.classList.contains('visible')).toBe(false);
+    expect(table.style.getPropertyValue('--split-scroll-left')).toBe('0px');
+
+    // Wheel while wrap ON is ignored
+    const ignoredWheel = new WheelEvent('wheel', { deltaX: 40, cancelable: true, bubbles: true });
+    leftCode.dispatchEvent(ignoredWheel);
+    expect(ignoredWheel.defaultPrevented).toBe(false);
+
+    wrapBtn.click(); // wrap OFF -> measures overflow and shows hscroll
+    expect(hscroll.classList.contains('visible')).toBe(true);
+    expect(leftSpacer.style.width).toBe('900px');
+    expect(rightSpacer.style.width).toBe('1100px');
+
+    // Native track scroll events update CSS vars
+    leftTrack.scrollLeft = 120;
+    leftTrack.dispatchEvent(new Event('scroll'));
+    expect(table.style.getPropertyValue('--split-scroll-left')).toBe('120px');
+
+    rightTrack.scrollLeft = 80;
+    rightTrack.dispatchEvent(new Event('scroll'));
+    expect(table.style.getPropertyValue('--split-scroll-right')).toBe('80px');
+
+    // Horizontal wheel on left cell scrolls left track and prevents default
+    const wheelLeft = new WheelEvent('wheel', { deltaX: 50, cancelable: true, bubbles: true });
+    leftCode.dispatchEvent(wheelLeft);
+    expect(wheelLeft.defaultPrevented).toBe(true);
+    expect(leftTrack.scrollLeft).toBe(170);
+    expect(table.style.getPropertyValue('--split-scroll-left')).toBe('170px');
+
+    // Shift + vertical wheel on right cell scrolls right track
+    const wheelRight = new WheelEvent('wheel', { deltaY: 60, shiftKey: true, cancelable: true, bubbles: true });
+    rightCode.dispatchEvent(wheelRight);
+    expect(wheelRight.defaultPrevented).toBe(true);
+    expect(rightTrack.scrollLeft).toBe(140);
+    expect(table.style.getPropertyValue('--split-scroll-right')).toBe('140px');
+
+    // Vertical-only wheel (no deltaX, no shift) is ignored
+    const verticalWheel = new WheelEvent('wheel', { deltaY: 40, cancelable: true, bubbles: true });
+    leftCode.dispatchEvent(verticalWheel);
+    expect(verticalWheel.defaultPrevented).toBe(false);
+
+    // Wheel outside split cells (e.g. on meta row) is ignored
+    const metaRow = table.querySelector('.git-diff-split-full');
+    const metaWheel = new WheelEvent('wheel', { deltaX: 30, cancelable: true, bubbles: true });
+    metaRow.dispatchEvent(metaWheel);
+    expect(metaWheel.defaultPrevented).toBe(false);
+
+    // Restore split off so subsequent tests start clean
+    splitBtn.click();
+  });
 });

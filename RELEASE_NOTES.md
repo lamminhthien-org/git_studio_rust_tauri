@@ -1,14 +1,15 @@
-# Release v1.1.9
+# Release v1.1.10
 
-## What's New
+## Improvements & Fixes
+- **Split Diff Horizontal Scrolling (No-Wrap Mode)**: Fixed broken per-line horizontal scrollbars in Split (side-by-side) diff view when line wrapping is disabled. Replaced individual cell scrollbars with a single sticky dual-pane horizontal scrollbar per split diff table and smooth trackpad/Shift+wheel horizontal scrolling per side while keeping left and right columns aligned 50/50.
+
+## Included from 1.1.9
 - **Expand Diff & Search Context (+20 Lines)**: Added GitHub Desktop-style expand up, expand down (20 lines at a time), and expand all (for gaps ≤ 20 lines) buttons across:
   - **File Changes** (Unified and Split diff views, staged & unstaged)
   - **Commit Changes** (History commit diffs, Unified and Split views)
   - **File Search** (expand lines above and below code search match blocks)
   - **PR Detail Review** (expand context lines directly from GitHub PR file diffs)
 - **SSH Key Login Support**: Added support for signing into GitHub accounts using SSH keys.
-
-## Improvements & Fixes
 - Added backend `git_read_file_lines` and `pr_file_lines` commands for fast, on-demand line slicing with path-traversal and file-size guards.
 - Added GitHub Desktop-style gutter expand controls with hover highlight styling.
 - Added unit test coverage for `read_file_lines` (working tree, git rev, EOF clamping, and path traversal checks).
