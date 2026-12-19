@@ -6,7 +6,7 @@ const FILTER_DEBOUNCE_MS = 80;
 let openPopup = null;
 
 function closePopup() {
-  if (!openPopup) return;
+  if (!openPopup) return false;
   if (openPopup.filterTimer) clearTimeout(openPopup.filterTimer);
   openPopup.popup.remove();
   document.removeEventListener('mousedown', openPopup.onDocDown, true);
@@ -14,6 +14,7 @@ function closePopup() {
   window.removeEventListener('resize', closePopup);
   window.removeEventListener('blur', closePopup);
   openPopup = null;
+  return true;
 }
 
 function collectItems(selectEl) {
@@ -154,7 +155,12 @@ function openFor(selectEl, btn) {
 
   const onDocDown = (e) => { if (!popup.contains(e.target) && !btn.contains(e.target)) closePopup(); };
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); closePopup(); btn.focus(); }
+    if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'w' || e.key === 'W'))) {
+      e.preventDefault();
+      e.stopPropagation();
+      closePopup();
+      btn.focus();
+    }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (visible.length) { active = (active + 1) % visible.length; highlight(true); } }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (visible.length) { active = (active - 1 + visible.length) % visible.length; highlight(true); } }
     else if (e.key === 'Enter') { e.preventDefault(); if (visible[active]) choose(visible[active].value); }
@@ -204,3 +210,18 @@ function enhance(selectEl) {
 }
 
 [el.branchSelect, el.newBranchBase, el.rebaseTargetSelect, el.historyBranchSelect].forEach(enhance);
+
+export function closeSearchableSelectPopup() {
+  return closePopup();
+}
+
+export function toggleSearchableSelect(selectEl) {
+  if (!selectEl) return false;
+  const next = selectEl.nextElementSibling;
+  if (next && next.classList && next.classList.contains('ss-btn')) {
+    next.click();
+    return true;
+  }
+  selectEl.focus();
+  return true;
+}

@@ -1146,11 +1146,12 @@ function openPrFindBar() {
 }
 
 function closePrFindBar() {
-  if (!prFindState.open) return;
+  if (!prFindState.open) return false;
   prFindState.open = false;
   if (prFindState.bar) prFindState.bar.classList.remove('open');
   clearPrFindMarks();
   updatePrFindCount();
+  return true;
 }
 
 document.addEventListener('keydown', (e) => {
@@ -1174,4 +1175,4 @@ document.addEventListener('keydown', (e) => {
   }
 }, true);
 
-export { closePrModal, mountPrDetailToModal, openCreatePrModal, openPrDetail, openPrInTab, openPrModal, openPrStandalone, prUI };
+export { closePrFindBar, closePrModal, mountPrDetailToModal, openCreatePrModal, openPrDetail, openPrInTab, openPrModal, openPrStandalone, prUI };

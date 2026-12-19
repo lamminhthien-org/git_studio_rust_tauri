@@ -21,6 +21,7 @@ import './events.js';
 import './ci.js';
 import { initSearchHandlers } from './search.js';
 import { openExploreStandalone } from './gh-explore.js';
+import { initAutoUpdater } from './updater.js';
 
 // ---- Boot ----
 const urlParams = new URLSearchParams(window.location.search);
@@ -120,6 +121,7 @@ initSearchHandlers();
     } else {
       await syncActiveRepoView();
     }
+    initAutoUpdater();
   } catch (err) {
     showToast('Init error: ' + parseRustError(err).message);
   }

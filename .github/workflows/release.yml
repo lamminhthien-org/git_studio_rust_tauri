@@ -18,26 +18,32 @@ jobs:
           - runner: macos-latest
             platform_name: macos
             arch_name: arm64
+            updater_target: darwin-aarch64
             rust_target: aarch64-apple-darwin
           - runner: macos-latest
             platform_name: macos
             arch_name: amd64
+            updater_target: darwin-x86_64
             rust_target: x86_64-apple-darwin
           - runner: ubuntu-22.04
             platform_name: linux
             arch_name: amd64
+            updater_target: linux-x86_64
             rust_target: x86_64-unknown-linux-gnu
           - runner: ubuntu-22.04-arm
             platform_name: linux
             arch_name: arm64
+            updater_target: linux-aarch64
             rust_target: aarch64-unknown-linux-gnu
           - runner: windows-latest
             platform_name: windows
             arch_name: amd64
+            updater_target: windows-x86_64
             rust_target: x86_64-pc-windows-msvc
           - runner: windows-latest
             platform_name: windows
             arch_name: arm64
+            updater_target: windows-aarch64
             rust_target: aarch64-pc-windows-msvc
 
     runs-on: ${{ matrix.runner }}
@@ -72,6 +78,9 @@ jobs:
         run: yarn install --frozen-lockfile
 
       - name: Build Tauri app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: yarn tauri build --target ${{ matrix.rust_target }}
 
       - name: Prepare release assets with platform and arch in filename
@@ -80,18 +89,64 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           BUNDLE_DIR="src-tauri/target/${{ matrix.rust_target }}/release/bundle"
           OUT_DIR="release-assets"
-          mkdir -p "$OUT_DIR"
+          UPDATER_DIR="updater-fragments"
+          mkdir -p "$OUT_DIR" "$UPDATER_DIR"
 
           while IFS= read -r -d '' file; do
             filename=$(basename "$file")
             ext="${filename##*.}"
-            if [[ "$filename" == *.app.tar.gz ]]; then
+            if [[ "$filename" == *.app.tar.gz.sig ]]; then
+              ext="app.tar.gz.sig"
+            elif [[ "$filename" == *.app.tar.gz ]]; then
               ext="app.tar.gz"
+            elif [[ "$filename" == *.AppImage.sig ]]; then
+              ext="AppImage.sig"
+            elif [[ "$filename" == *.exe.sig ]]; then
+              ext="exe.sig"
+            elif [[ "$filename" == *.msi.sig ]]; then
+              ext="msi.sig"
             fi
             cp "$file" "$OUT_DIR/Git-Studio_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.${ext}"
-          done < <(find "$BUNDLE_DIR" -maxdepth 2 -type f \( -name "*.dmg" -o -name "*.app.tar.gz" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.msi" -o -name "*.exe" \) -print0)
+          done < <(find "$BUNDLE_DIR" -maxdepth 2 -type f \( -name "*.dmg" -o -name "*.app.tar.gz" -o -name "*.app.tar.gz.sig" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.AppImage.sig" -o -name "*.msi" -o -name "*.msi.sig" -o -name "*.exe" -o -name "*.exe.sig" \) -print0)
+
+          # Record updater platform entry if a signed updater artifact was produced
+          SIG_FILE=""
+          for candidate in \
+            "$OUT_DIR/Git-Studio_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.app.tar.gz.sig" \
+            "$OUT_DIR/Git-Studio_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.AppImage.sig" \
+            "$OUT_DIR/Git-Studio_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.exe.sig" \
+            "$OUT_DIR/Git-Studio_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.msi.sig"; do
+            if [ -f "$candidate" ]; then
+              SIG_FILE="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SIG_FILE" ]; then
+            ASSET_NAME=$(basename "${SIG_FILE%.sig}")
+            TAG_NAME="${GITHUB_REF_NAME:-v${VERSION}}"
+            DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/${ASSET_NAME}"
+            node -e "
+              const fs = require('fs');
+              const sig = fs.readFileSync(process.argv[1], 'utf8').trim();
+              const out = {
+                target: process.argv[2],
+                signature: sig,
+                url: process.argv[3],
+              };
+              fs.writeFileSync(process.argv[4], JSON.stringify(out, null, 2));
+            " "$SIG_FILE" "${{ matrix.updater_target }}" "$DOWNLOAD_URL" "$UPDATER_DIR/${{ matrix.updater_target }}.json"
+          fi
 
           ls -la "$OUT_DIR"
+
+      - name: Upload updater fragment
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: updater-${{ matrix.updater_target }}
+          path: updater-fragments/*.json
+          if-no-files-found: ignore
 
       - name: Prepare release body
         if: startsWith(github.ref, 'refs/tags/v')
@@ -126,3 +181,69 @@ jobs:
           draft: true
           prerelease: false
           files: release-assets/*
+
+  publish-updater-manifest:
+    needs: publish-tauri
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download updater fragments
+        uses: actions/download-artifact@v4
+        with:
+          pattern: updater-*
+          path: updater-fragments
+          merge-multiple: true
+
+      - name: Generate latest.json
+        id: generate
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+            const dir = 'updater-fragments';
+            const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')) : [];
+            if (files.length === 0) {
+              console.log('No updater signature fragments found (TAURI_SIGNING_PRIVATE_KEY may not be set). Skipping latest.json.');
+              process.exit(0);
+            }
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const notes = fs.existsSync('RELEASE_NOTES.md') ? fs.readFileSync('RELEASE_NOTES.md', 'utf8').trim() : '';
+            const platforms = {};
+            for (const f of files) {
+              const item = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+              platforms[item.target] = { signature: item.signature, url: item.url };
+            }
+            const manifest = {
+              version: pkg.version,
+              notes,
+              pub_date: new Date().toISOString(),
+              platforms,
+            };
+            fs.writeFileSync('latest.json', JSON.stringify(manifest, null, 2));
+            console.log('Generated latest.json with platforms:', Object.keys(platforms).join(', '));
+          "
+          if [ -f latest.json ]; then
+            echo "has_manifest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_manifest=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload latest.json to GitHub Release
+        if: steps.generate.outputs.has_manifest == 'true'
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          draft: true
+          prerelease: false
+          files: latest.json

@@ -4,6 +4,7 @@ mod github;
 mod menu;
 mod pulls;
 mod store;
+mod updater;
 mod watcher;
 
 use git::{
@@ -1093,6 +1094,8 @@ pub fn run() {
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             git_read_media_preview,
             git_search_files,
@@ -1176,6 +1179,10 @@ pub fn run() {
             show_logs_in_finder,
             watcher::watch_repo,
             watcher::unwatch_repo,
+            updater::get_app_version,
+            updater::check_for_update,
+            updater::download_and_install_update,
+            updater::relaunch_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Git Studio");

@@ -1,8 +1,13 @@
+import { cycleWorkspaceOrGitTab, handleCloseTabOrPopup } from './events.js';
 import { openPrModal } from './pull-requests.js';
+import { applyAppState, applyRepoRailCollapsed, syncActiveRepoView, toggleRepoRail } from './rail.js';
 import { openRepoSettingsModal } from './repository.js';
-import { getConfiguredExternalEditor, openSettingsModal } from './settings-modal.js';
+import { toggleSearchableSelect } from './searchable-select.js';
+import { getConfiguredExternalEditor, loadSettings, openSettingsModal } from './settings-modal.js';
 import { getActiveRepo, gitState } from './state.js';
+import { reopenClosedTab } from './tabs.js';
 import { resetZoom, zoomIn, zoomOut } from './theme.js';
+import { openUpdaterModal } from './updater.js';
 import { invoke, openUrlInBrowser, parseRustError, showToast } from './utils.js';
 
 function clickIfPresent(selector) {
@@ -50,7 +55,36 @@ export function openKeyboardShortcutsModal() {
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', 'Keyboard Shortcuts');
 
+    const isMac = /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+    const formatShortcut = (s) => {
+      const trimmed = s.trim();
+      if (isMac) return trimmed;
+      return trimmed
+        .replace(/⌥⇧⌘/g, 'Ctrl+Alt+Shift+')
+        .replace(/⇧⌘/g, 'Ctrl+Shift+')
+        .replace(/⌥⌘/g, 'Ctrl+Alt+')
+        .replace(/⌘/g, 'Ctrl+')
+        .replace(/⌃/g, 'Ctrl+')
+        .replace(/⌥/g, 'Alt+')
+        .replace(/⇧/g, 'Shift+')
+        .replace(/↩/g, 'Enter')
+        .replace(/⌫/g, 'Backspace');
+    };
+
     const sections = [
+      {
+        title: 'Tabs, Popups & Navigation',
+        items: [
+          ['⌘W', 'Close popup / modal or active tab'],
+          ['Esc', 'Dismiss popup, menu, or dialog'],
+          ['⇧⌘] / ⇧⌘[', 'Next / Previous tab'],
+          ['⌃Tab / ⌃⇧Tab', 'Cycle open tabs'],
+          ['⌥⇧⌘T', 'Reopen last closed tab'],
+          ['⌘K', 'Quick filter repositories'],
+          ['↑ / ↓ or J / K', 'Navigate files, commits, or stashes'],
+          ['Space', 'Toggle include/exclude on selected file'],
+        ],
+      },
       {
         title: 'Changes & Commit',
         items: [
@@ -58,19 +92,23 @@ export function openKeyboardShortcutsModal() {
           ['⌘G', 'Go to commit summary'],
           ['⌘L', 'Focus changes filter'],
           ['⇧⌘S', 'Stash all changes'],
+          ['⇧⌘⌫', 'Discard all changes'],
           ['⌃H', 'Show stashed changes'],
         ],
       },
       {
-        title: 'View & Navigation',
+        title: 'View & Workspace',
         items: [
           ['⌘1', 'Show Changes'],
           ['⌘2', 'Show History'],
+          ['⌘3', 'Show Stashes'],
+          ['⌘4 / ⌥⌘W', 'Show Worktrees'],
+          ['⌘5', 'Show Search'],
           ['⌘T', 'Toggle Repository List'],
-          ['⌘B', 'Focus Branches List'],
-          ['⌥⌘W', 'Show Worktrees'],
-          ['⌘F', 'Find / Filter'],
-          ['⌘, ', 'Settings'],
+          ['⌘B', 'Open Branches Picker'],
+          ['⌘F', 'Find / Filter in active view'],
+          ['F5', 'Refresh repository status'],
+          ['⌘,', 'Settings'],
           ['⌘/', 'Show Keyboard Shortcuts'],
           ['⌘= / ⌘- / ⌘0', 'Zoom In / Out / Reset'],
         ],
@@ -84,6 +122,7 @@ export function openKeyboardShortcutsModal() {
           ['⌘N', 'New Repository'],
           ['⌘O', 'Add Local Repository'],
           ['⇧⌘O', 'Clone Repository'],
+          ['⌘⌫', 'Remove Repository from list'],
           ['⌃`', 'Open in Terminal'],
           ['⇧⌘F', 'Show in Finder'],
           ['⇧⌘A', 'Open in External Editor'],
@@ -112,9 +151,9 @@ export function openKeyboardShortcutsModal() {
         <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-bottom:6px">${sec.title}</div>
         <div style="display:grid;grid-template-columns:1fr;gap:4px">
           ${sec.items.map(([keys, label]) => `
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-radius:6px;background:var(--bg-subtle, rgba(128,128,128,0.08));font-size:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-radius:6px;background:var(--bg-subtle, rgba(128,128,128,0.08));font-size:12px;gap:12px">
               <span>${label}</span>
-              <kbd style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg);color:var(--text)">${keys.trim()}</kbd>
+              <kbd style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;padding:2px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg);color:var(--text);white-space:nowrap">${formatShortcut(keys)}</kbd>
             </div>
           `).join('')}
         </div>
@@ -147,6 +186,9 @@ export function handleMenuAction(action) {
 
   switch (action) {
     // App / Settings
+    case 'check-for-updates':
+      openUpdaterModal({ autoCheck: true });
+      break;
     case 'open-settings':
     case 'settings':
     case 'preferences':
@@ -163,6 +205,18 @@ export function handleMenuAction(action) {
       break;
 
     // View / Tabs
+    case 'close-tab-or-popup':
+      handleCloseTabOrPopup();
+      break;
+    case 'reopen-closed-tab':
+      reopenClosedTab();
+      break;
+    case 'next-tab':
+      cycleWorkspaceOrGitTab(1);
+      break;
+    case 'previous-tab':
+      cycleWorkspaceOrGitTab(-1);
+      break;
     case 'show-changes':
     case 'tab-changes':
       clickIfPresent('[data-git-tab="changes"]');
@@ -172,7 +226,18 @@ export function handleMenuAction(action) {
       clickIfPresent('[data-git-tab="history"]');
       break;
     case 'show-stashed-changes':
+    case 'show-stashed-changes-tab':
+    case 'tab-stashes':
       clickIfPresent('[data-git-tab="stashes"]');
+      break;
+    case 'show-worktrees-tab':
+    case 'show-worktrees-list':
+    case 'toggle-worktrees-list':
+      clickIfPresent('[data-git-tab="worktrees"]');
+      break;
+    case 'show-search':
+    case 'tab-search':
+      clickIfPresent('[data-git-tab="search"]');
       break;
     case 'go-to-summary':
       clickIfPresent('[data-git-tab="changes"]');
@@ -187,22 +252,26 @@ export function handleMenuAction(action) {
       }
       break;
     }
-    case 'find':
-      if (!focusIfPresent('#prModal.open #prFilterInput')) {
-        focusIfPresent('#repoFilterInput');
+    case 'find': {
+      if (focusIfPresent('#prModal.open #prFilterInput')) break;
+      if (focusIfPresent('#cloneModal.open #cloneRepoSearch')) break;
+      if (focusIfPresent('#ghExploreModal.open #ghExploreQuery')) break;
+      if (gitState.activeTab === 'search' && focusIfPresent('#repoSearchInput')) break;
+      if (gitState.activeTab === 'changes' && getActiveRepo() && focusIfPresent('#changesFilterInput')) break;
+      const appShell = document.querySelector('.app-shell');
+      if (appShell && appShell.classList.contains('repo-rail-collapsed')) {
+        applyRepoRailCollapsed(false, { persist: true });
       }
+      focusIfPresent('#repoFilterInput');
       break;
+    }
     case 'show-repository-list':
     case 'toggle-repo-list':
-      toggleElementDisplay('.repo-rail');
+      toggleRepoRail();
       break;
     case 'show-branches-list':
     case 'toggle-branches-list':
-      focusIfPresent('#gitBranchSelect');
-      break;
-    case 'show-worktrees-list':
-    case 'toggle-worktrees-list':
-      clickIfPresent('[data-git-tab="worktrees"]');
+      toggleSearchableSelect(document.getElementById('gitBranchSelect'));
       break;
 
     // Zoom
@@ -242,8 +311,67 @@ export function handleMenuAction(action) {
     case 'stash-all-changes':
       clickIfPresent('#gitChangesStashAllBtn');
       break;
+    case 'discard-all-changes': {
+      const repo = getActiveRepo();
+      if (!repo || !gitState.repoRoot) {
+        showToast('Select a repository first', true);
+        break;
+      }
+      const staged = (gitState.status && gitState.status.staged) || [];
+      const unstaged = (gitState.status && gitState.status.unstaged) || [];
+      const byPath = new Map();
+      staged.forEach((f) => byPath.set(f.path, Boolean(f.untracked)));
+      unstaged.forEach((f) => {
+        if (!byPath.has(f.path)) byPath.set(f.path, Boolean(f.untracked));
+      });
+      if (!byPath.size) {
+        showToast('No local changes to discard');
+        break;
+      }
+      const settings = loadSettings();
+      if (
+        settings.promptDiscardChanges !== false &&
+        !window.confirm(`Discard all changes in ${byPath.size} changed file(s)? This cannot be undone.`)
+      ) {
+        break;
+      }
+      (async () => {
+        try {
+          for (const [filePath, untracked] of byPath.entries()) {
+            await invoke('git_discard', { repoPath: gitState.repoRoot, filePath, untracked });
+          }
+          clickIfPresent('#gitRefreshBtn');
+          showToast(`Discarded changes in ${byPath.size} file(s)`);
+        } catch (e) {
+          showToast('Discard failed: ' + parseRustError(e).message);
+        }
+      })();
+      break;
+    }
+    case 'remove-repository': {
+      const repo = getActiveRepo();
+      if (!repo) {
+        showToast('Select a repository first', true);
+        break;
+      }
+      const settings = loadSettings();
+      if (
+        settings.promptRemoveRepo !== false &&
+        !window.confirm(`Remove "${repo.name}" from Git Studio? (Files on disk are kept.)`)
+      ) {
+        break;
+      }
+      invoke('remove_repository', { repoId: repo.id })
+        .then(async (updated) => {
+          applyAppState(updated);
+          await syncActiveRepoView();
+          showToast(`Removed ${repo.name} from list`);
+        })
+        .catch((e) => showToast('Remove repo failed: ' + parseRustError(e).message));
+      break;
+    }
     case 'open-in-terminal':
-      clickIfPresent('#gitOpenTerminalBtn');
+      clickIfPresent('#gitOpenTerminalDefaultBtn');
       break;
     case 'show-in-finder':
       clickIfPresent('#gitOpenFinderBtn');

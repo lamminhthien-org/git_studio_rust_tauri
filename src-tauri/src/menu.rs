@@ -22,6 +22,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             Some("About Git Studio"),
             Some(about_metadata),
         )?)
+        .item(&MenuItemBuilder::with_id("check-for-updates", "Check for Updates...").build(app)?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("open-settings", "Settings...")

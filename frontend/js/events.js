@@ -34,8 +34,11 @@ import {
   switchGitTab,
 } from './stashes-sync.js';
 import { refreshGitWorktrees } from './worktrees.js';
-import { closePrModal, prUI } from './pull-requests.js';
-import { EDITOR_APP_MAP, loadSettings, saveSettings } from './settings-modal.js';
+import { closePrFindBar, closePrModal, prUI } from './pull-requests.js';
+import { closeSettingsModal, EDITOR_APP_MAP, loadSettings, saveSettings } from './settings-modal.js';
+import { closeGhExploreModal } from './gh-explore.js';
+import { closeSearchableSelectPopup } from './searchable-select.js';
+import { activateRelativeTab, closeActiveTab, isPrTabActive, reopenClosedTab } from './tabs.js';
 
 // ---- Wire Events ----
 el.addLocalRepoBtn.onclick = handleAddLocalRepo;
@@ -85,9 +88,14 @@ if (repoAddDropdownBtn && repoAddMenu) {
 // Header dropdown menus (Branch actions, Push options, Open in, GitHub)
 const headerDropdownClosers = [];
 function closeAllHeaderDropdowns(exceptMenu) {
+  let closed = false;
   headerDropdownClosers.forEach(({ menu, close }) => {
-    if (menu !== exceptMenu) close();
+    if (menu !== exceptMenu && menu.style.display !== 'none') {
+      close();
+      closed = true;
+    }
   });
+  return closed;
 }
 function wireHeaderDropdown(btnId, menuId) {
   const btn = document.getElementById(btnId);
@@ -121,9 +129,6 @@ wireHeaderDropdown('gitPushMenuBtn', 'gitPushMenu');
 wireHeaderDropdown('gitOpenInMenuBtn', 'gitOpenInMenu');
 wireHeaderDropdown('gitOpenTerminalMenuBtn', 'gitOpenTerminalMenu');
 wireHeaderDropdown('gitGithubMenuBtn', 'gitGithubMenu');
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeAllHeaderDropdowns(null);
-});
 
 // Accounts modal events
 el.accountsModalCloseBtn.onclick = closeAccountsModal;
@@ -1133,8 +1138,350 @@ el.themeModalCloseBtn.onclick = closeThemeModal;
 el.themeDoneBtn.onclick = closeThemeModal;
 el.themeModal.onclick = (e) => { if (e.target === el.themeModal) closeThemeModal(); };
 
+const GIT_TABS_ORDER = ['changes', 'history', 'stashes', 'worktrees', 'search'];
+
+function isEditableElement(target) {
+  if (!target) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
+}
+
+function isAnyModalOpen() {
+  return Boolean(
+    document.querySelector(
+      '.modal-backdrop.open, .ghd-modal-backdrop.open, .settings-modal-backdrop.open, #keyboardShortcutsModal.open'
+    )
+  );
+}
+
+function closeTopmostPopup() {
+  // 1. Floating dropdowns, searchable selects, context menus, and popovers
+  if (closeSearchableSelectPopup()) return true;
+  if (el.commitContextMenu && el.commitContextMenu.classList.contains('open')) {
+    closeCommitContextMenu();
+    return true;
+  }
+  const settingsAddAccountMenu = document.getElementById('settingsAddAccountMenu');
+  if (settingsAddAccountMenu && settingsAddAccountMenu.classList.contains('open')) {
+    settingsAddAccountMenu.classList.remove('open');
+    return true;
+  }
+  if (closeAllHeaderDropdowns(null)) return true;
+  if (repoAddMenu && repoAddMenu.style.display !== 'none') {
+    repoAddMenu.style.display = 'none';
+    if (repoAddDropdownBtn) repoAddDropdownBtn.setAttribute('aria-expanded', 'false');
+    return true;
+  }
+  if (commitGearMenu && commitGearMenu.style.display !== 'none') {
+    commitGearMenu.style.display = 'none';
+    if (commitGearBtn) commitGearBtn.setAttribute('aria-expanded', 'false');
+    return true;
+  }
+  if (coAuthorsPopover && coAuthorsPopover.style.display !== 'none') {
+    coAuthorsPopover.style.display = 'none';
+    return true;
+  }
+  if (el.changesFilterPopover && !el.changesFilterPopover.hidden) {
+    el.changesFilterPopover.hidden = true;
+    if (el.changesFilterBtn) el.changesFilterBtn.setAttribute('aria-expanded', 'false');
+    return true;
+  }
+  if (closePrFindBar()) return true;
+
+  // 2. Topmost modal dialogs
+  const shortcutsModal = document.getElementById('keyboardShortcutsModal');
+  if (shortcutsModal && shortcutsModal.classList.contains('open')) {
+    shortcutsModal.classList.remove('open');
+    return true;
+  }
+  const updaterModal = document.getElementById('appUpdaterModal');
+  if (updaterModal && updaterModal.classList.contains('open')) {
+    const updaterCloseBtn = updaterModal.querySelector('#updaterCloseBtn');
+    if (!updaterCloseBtn || !updaterCloseBtn.disabled) {
+      updaterModal.classList.remove('open');
+    }
+    return true;
+  }
+  const settingsModal = document.getElementById('settingsModal');
+  if (settingsModal && settingsModal.classList.contains('open')) {
+    closeSettingsModal();
+    return true;
+  }
+  const isStandalonePr = document.body.classList.contains('pr-standalone-window');
+  if (!isStandalonePr && prUI.modal && prUI.modal.classList.contains('open')) {
+    closePrModal();
+    return true;
+  }
+  const isStandaloneExplore = document.body.classList.contains('explore-standalone-window');
+  const ghExploreModal = document.getElementById('ghExploreModal');
+  if (!isStandaloneExplore && ghExploreModal && ghExploreModal.classList.contains('open')) {
+    closeGhExploreModal();
+    return true;
+  }
+  if (el.repoSettingsModal && el.repoSettingsModal.classList.contains('open')) {
+    closeRepoSettingsModal();
+    return true;
+  }
+  if (el.createStashModal && el.createStashModal.classList.contains('open')) {
+    closeCreateStashModal();
+    return true;
+  }
+  if (el.renameStashModal && el.renameStashModal.classList.contains('open')) {
+    closeRenameStashModal();
+    return true;
+  }
+  if (el.renameBranchModal && el.renameBranchModal.classList.contains('open')) {
+    closeRenameBranchModal();
+    return true;
+  }
+  if (el.deleteBranchModal && el.deleteBranchModal.classList.contains('open')) {
+    closeDeleteBranchModal();
+    return true;
+  }
+  if (gitState.historyActionModal.open) {
+    closeHistoryActionModal();
+    return true;
+  }
+  if (gitState.cpModal.open) {
+    closeCherryPickModal();
+    return true;
+  }
+  if (gitState.conflictModal.open) {
+    if (el.inlineResolver && el.inlineResolver.classList.contains('open') && el.resolverCloseBtn) {
+      el.resolverCloseBtn.click();
+      return true;
+    }
+    closeConflictModal();
+    return true;
+  }
+  if (gitState.cloneModal.open) {
+    closeCloneModal();
+    return true;
+  }
+  if (repositoryUI.Modal && repositoryUI.Modal.classList.contains('open')) {
+    closeRepositoryModal();
+    return true;
+  }
+  if (el.accountsModal && el.accountsModal.classList.contains('open')) {
+    closeAccountsModal();
+    return true;
+  }
+  if (el.themeModal && el.themeModal.classList.contains('open')) {
+    closeThemeModal();
+    return true;
+  }
+
+  // 3. Inline expandable action panels
+  if (el.branchPanel && el.branchPanel.classList.contains('visible')) {
+    el.branchPanel.classList.remove('visible');
+    return true;
+  }
+  if (el.rebasePanel && el.rebasePanel.classList.contains('visible')) {
+    el.rebasePanel.classList.remove('visible');
+    return true;
+  }
+  if (el.squashBox && el.squashBox.style.display === 'flex') {
+    el.squashBox.style.display = 'none';
+    return true;
+  }
+
+  return false;
+}
+
+async function closeCurrentWindowSafe() {
+  try {
+    const getWin = window.__TAURI__?.webviewWindow?.getCurrentWebviewWindow
+      || window.__TAURI__?.window?.getCurrentWindow;
+    if (typeof getWin === 'function') {
+      await getWin().close();
+      return true;
+    }
+  } catch {
+    // Fallback to window.close below
+  }
+  if (typeof window.close === 'function') {
+    window.close();
+    return true;
+  }
+  return false;
+}
+
+export async function handleCloseTabOrPopup() {
+  if (closeTopmostPopup()) return true;
+  if (await closeActiveTab()) return true;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('window')) {
+    return closeCurrentWindowSafe();
+  }
+  return false;
+}
+
+export async function cycleWorkspaceOrGitTab(delta) {
+  if (await activateRelativeTab(delta)) return true;
+  if (!getActiveRepo() || isPrTabActive()) return false;
+  const idx = GIT_TABS_ORDER.indexOf(gitState.activeTab || 'changes');
+  const baseIdx = idx === -1 ? 0 : idx;
+  const nextIdx = ((baseIdx + delta) % GIT_TABS_ORDER.length + GIT_TABS_ORDER.length) % GIT_TABS_ORDER.length;
+  switchGitTab(GIT_TABS_ORDER[nextIdx]);
+  return true;
+}
+
+function navigateActiveGitList(delta) {
+  if (!getActiveRepo() || isPrTabActive()) return false;
+  const tab = gitState.activeTab || 'changes';
+  if (tab === 'changes' && el.changesList) {
+    const rows = Array.from(el.changesList.querySelectorAll('.git-item[data-path]'));
+    if (!rows.length) return false;
+    const curIdx = rows.findIndex((r) => r.classList.contains('active'));
+    const nextIdx = curIdx === -1
+      ? (delta > 0 ? 0 : rows.length - 1)
+      : Math.max(0, Math.min(rows.length - 1, curIdx + delta));
+    const targetRow = rows[nextIdx];
+    if (targetRow) {
+      targetRow.click();
+      targetRow.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+  } else if (tab === 'history' && el.commitsList) {
+    const rows = Array.from(el.commitsList.querySelectorAll('.git-item[data-commit-idx]'));
+    if (!rows.length) return false;
+    const curIdx = rows.findIndex((r) => r.classList.contains('active'));
+    const nextIdx = curIdx === -1
+      ? (delta > 0 ? 0 : rows.length - 1)
+      : Math.max(0, Math.min(rows.length - 1, curIdx + delta));
+    const targetRow = rows[nextIdx];
+    if (targetRow) {
+      targetRow.click();
+      targetRow.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+  } else if (tab === 'stashes' && el.stashesList) {
+    const rows = Array.from(el.stashesList.querySelectorAll('.git-item'));
+    if (!rows.length) return false;
+    const curIdx = rows.findIndex((r) => r.classList.contains('active'));
+    const nextIdx = curIdx === -1
+      ? (delta > 0 ? 0 : rows.length - 1)
+      : Math.max(0, Math.min(rows.length - 1, curIdx + delta));
+    const targetRow = rows[nextIdx];
+    if (targetRow) {
+      targetRow.click();
+      targetRow.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+  }
+  return false;
+}
+
+function toggleActiveChangedFileCheckbox() {
+  if (!getActiveRepo() || isPrTabActive() || (gitState.activeTab || 'changes') !== 'changes' || !el.changesList) {
+    return false;
+  }
+  const activeRow = el.changesList.querySelector('.changes-file-row.active')
+    || el.changesList.querySelector('.changes-file-row');
+  if (!activeRow) return false;
+  const checkbox = activeRow.querySelector('.changes-file-checkbox');
+  if (!checkbox) return false;
+  checkbox.checked = !checkbox.checked;
+  checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+
+window.closeTabOrPopup = handleCloseTabOrPopup;
+window.cycleWorkspaceOrGitTab = cycleWorkspaceOrGitTab;
+window.reopenWorkspaceTab = reopenClosedTab;
+
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+  const hasPrimaryMod = e.ctrlKey || e.metaKey;
+
+  // Ctrl+Tab / Ctrl+Shift+Tab cycles tabs on all platforms
+  if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab') {
+    e.preventDefault();
+    cycleWorkspaceOrGitTab(e.shiftKey ? -1 : 1);
+    return;
+  }
+
+  // Alt+Cmd/Ctrl+Left / Right cycles tabs
+  if (hasPrimaryMod && e.altKey && !e.shiftKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    e.preventDefault();
+    cycleWorkspaceOrGitTab(e.key === 'ArrowRight' ? 1 : -1);
+    return;
+  }
+
+  // Alt+Shift+Cmd/Ctrl+T reopens the last closed workspace tab
+  if (hasPrimaryMod && e.altKey && e.shiftKey && (e.key === 't' || e.key === 'T' || e.code === 'KeyT')) {
+    e.preventDefault();
+    reopenClosedTab();
+    return;
+  }
+
+  if (hasPrimaryMod && !e.altKey) {
+    // Cmd/Ctrl + W -> close topmost popup/modal first, otherwise close active workspace tab
+    if (!e.shiftKey && (e.key === 'w' || e.key === 'W' || e.code === 'KeyW')) {
+      e.preventDefault();
+      handleCloseTabOrPopup();
+      return;
+    }
+
+    // Shift + Cmd/Ctrl + [ or ] -> previous / next tab
+    if (e.shiftKey && (e.key === ']' || e.key === '}' || e.code === 'BracketRight')) {
+      e.preventDefault();
+      cycleWorkspaceOrGitTab(1);
+      return;
+    }
+    if (e.shiftKey && (e.key === '[' || e.key === '{' || e.code === 'BracketLeft')) {
+      e.preventDefault();
+      cycleWorkspaceOrGitTab(-1);
+      return;
+    }
+
+    // Cmd/Ctrl + 1..5 -> switch repository sub-tabs when no modal is open
+    if (!e.shiftKey && !isAnyModalOpen()) {
+      const digitMap = {
+        '1': 'changes',
+        '2': 'history',
+        '3': 'stashes',
+        '4': 'worktrees',
+        '5': 'search',
+      };
+      const targetTab = digitMap[e.key];
+      if (targetTab && getActiveRepo()) {
+        e.preventDefault();
+        switchGitTab(targetTab);
+        return;
+      }
+    }
+
+    // Cmd/Ctrl + / or Cmd/Ctrl + ? -> toggle Keyboard Shortcuts modal
+    if (e.key === '/' || e.key === '?' || e.code === 'Slash') {
+      e.preventDefault();
+      const shortcutsModal = document.getElementById('keyboardShortcutsModal');
+      if (shortcutsModal && shortcutsModal.classList.contains('open')) {
+        shortcutsModal.classList.remove('open');
+      } else if (typeof window.handleMenuAction === 'function') {
+        window.handleMenuAction('show-keyboard-shortcuts');
+      }
+      return;
+    }
+
+    // Cmd/Ctrl + Shift + F -> open repository code/file Search tab
+    if (e.shiftKey && (e.key === 'f' || e.key === 'F') && !isAnyModalOpen() && getActiveRepo()) {
+      // Note: macOS menu maps Shift+Cmd+F to Show in Finder; keep Ctrl+Shift+F or non-menu fallback working smoothly
+    }
+
+    // Cmd/Ctrl + K -> focus repository filter (quick switch repository)
+    if (!e.shiftKey && (e.key === 'k' || e.key === 'K') && !isAnyModalOpen()) {
+      e.preventDefault();
+      if (el.appShell && el.appShell.classList.contains('repo-rail-collapsed')) {
+        applyRepoRailCollapsed(false, { persist: true });
+      }
+      if (el.repoFilterInput) {
+        el.repoFilterInput.focus();
+        el.repoFilterInput.select();
+      }
+      return;
+    }
+
+    // Cmd/Ctrl + Enter -> Commit changes
     if (!e.shiftKey && (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter')) {
       const target = e.target;
       const inCommitBox = Boolean(
@@ -1142,23 +1489,18 @@ document.addEventListener('keydown', (e) => {
         target === el.commitDesc ||
         (coAuthorsInput && target === coAuthorsInput)
       );
-      const anyModalOpen = Boolean(
-        document.querySelector('.modal-backdrop.open, .ghd-modal-backdrop.open, .settings-modal-backdrop.open, #keyboardShortcutsModal.open')
-      );
+      const anyModalOpen = isAnyModalOpen();
       const changesTabActive = Boolean(
         document.querySelector('[data-git-tab="changes"].active')
       );
-      const inOtherInput = Boolean(
-        !inCommitBox &&
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)
-      );
+      const inOtherInput = Boolean(!inCommitBox && isEditableElement(target));
       if ((inCommitBox || (changesTabActive && !inOtherInput)) && !anyModalOpen && el.commitBtn && !el.commitBtn.disabled) {
         e.preventDefault();
         el.commitBtn.click();
         return;
       }
     }
+
     if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
       e.preventDefault();
       zoomIn();
@@ -1176,24 +1518,46 @@ document.addEventListener('keydown', (e) => {
     }
   }
 
+  // F5 -> Refresh repository status (when no modal is open)
+  if (e.key === 'F5' && !hasPrimaryMod && !e.altKey && !isAnyModalOpen()) {
+    e.preventDefault();
+    if (el.refreshBtn && !el.refreshBtn.disabled) {
+      el.refreshBtn.click();
+    }
+    return;
+  }
+
   if (e.key === 'Escape') {
-    const shortcutsModal = document.getElementById('keyboardShortcutsModal');
-    if (shortcutsModal && shortcutsModal.classList.contains('open')) {
-      shortcutsModal.classList.remove('open');
+    if (closeTopmostPopup()) {
+      e.preventDefault();
       return;
     }
-    if (prUI.modal.classList.contains('open')) closePrModal();
-    else if (el.commitContextMenu.classList.contains('open')) closeCommitContextMenu();
-    else if (el.createStashModal.classList.contains('open')) closeCreateStashModal();
-    else if (el.renameStashModal.classList.contains('open')) closeRenameStashModal();
-    else if (el.renameBranchModal.classList.contains('open')) closeRenameBranchModal();
-    else if (el.deleteBranchModal.classList.contains('open')) closeDeleteBranchModal();
-    else if (gitState.historyActionModal.open) closeHistoryActionModal();
-    else if (gitState.cpModal.open) closeCherryPickModal();
-    else if (gitState.conflictModal.open) closeConflictModal();
-    else if (gitState.cloneModal.open) closeCloneModal();
-    else if (repositoryUI.Modal.classList.contains('open')) closeRepositoryModal();
-    else if (el.accountsModal.classList.contains('open')) closeAccountsModal();
-    else if (el.themeModal.classList.contains('open')) closeThemeModal();
+    if (isEditableElement(e.target) && typeof e.target.blur === 'function') {
+      e.target.blur();
+    }
+    return;
+  }
+
+  // Single-key list navigation when focus is not inside an input/button/modal
+  if (!hasPrimaryMod && !e.altKey && !isAnyModalOpen() && !isEditableElement(e.target)) {
+    const tag = e.target?.tagName;
+    const onInteractiveControl = tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY';
+    if ((e.key === 'ArrowDown' || e.key === 'j') && !e.shiftKey) {
+      if (navigateActiveGitList(1)) {
+        e.preventDefault();
+        return;
+      }
+    }
+    if ((e.key === 'ArrowUp' || e.key === 'k') && !e.shiftKey) {
+      if (navigateActiveGitList(-1)) {
+        e.preventDefault();
+        return;
+      }
+    }
+    if (e.key === ' ' && !e.shiftKey && !onInteractiveControl) {
+      if (toggleActiveChangedFileCheckbox()) {
+        e.preventDefault();
+      }
+    }
   }
 });
