@@ -122,6 +122,37 @@
 
 ---
 
+## Install
+
+### Homebrew (macOS & Linux)
+
+```bash
+# Add the tap
+brew tap lamminhthien-org/tap
+
+# macOS (Apple Silicon & Intel)
+brew install --cask git-studio
+
+# Linux (x86_64 & ARM64)
+brew install lamminhthien-org/tap/git-studio
+```
+
+To upgrade later:
+
+```bash
+# macOS
+brew upgrade --cask git-studio
+
+# Linux
+brew upgrade git-studio
+```
+
+### Direct Download
+
+Download installers (`.dmg`, `.AppImage`, `.deb`, `.rpm`, `.msi`, `.exe`) from [GitHub Releases](https://github.com/lamminhthien-org/git_studio_rust_tauri/releases).
+
+---
+
 ## Run & Build
 
 ```bash
