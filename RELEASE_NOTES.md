@@ -1,11 +1,21 @@
-# Release v1.1.3
+# Release v1.1.5
 
 ## What's New
+- **Auto-Updater**: Added built-in app updater support (`tauri-plugin-updater`) to check for, download, and install new releases directly from Git Studio.
+- **Per-File Commit History (`gitk` / `gait`)**: Added integration to inspect commit history per file from branches/commits and search views, along with an `install:gitk` helper script.
+- **Expanded Keyboard Shortcuts**: Added additional keyboard shortcuts and tab navigation shortcuts, plus improved shortcut handling across modals and menus.
+
+## Improvements & Fixes
+- Fixed menu bar actions that were previously unresponsive (including history, stash, and sync actions).
+- Added comprehensive frontend (Vitest) and backend (Cargo) unit test suites with 100% coverage and GitHub Pages coverage reporting in CI.
+- Refactored backend `git` module into focused submodules (`branches`, `commits`, `config`, `exec`, `history`, `remote`, `search`, `stash`, `status`) and extracted frontend `markdown` and `refresh-bus` modules.
+- Enhanced Tauri build scripts and fixed release workflow build issues.
+- Deflaked file watcher debounce test on loaded CI runners.
+
+## Included from 1.1.3
 - **Keyboard Shortcuts**: Added keyboard shortcuts support (including Commit `⌘↩` / `Ctrl+Enter`, Push `⌘P` / `Ctrl+P`, and a Keyboard Shortcuts help modal via `⌘/` / `Ctrl+/` or the header `?` button).
 - **Stash Management**: Added Create Stash modal (custom stash name, include untracked `-u`, or include ignored `-a` files) and Rename Stash support.
 - **Diff Line Numbers**: Added line numbers to the code diff viewer (unified and split views).
-
-## Improvements & Fixes
 - Fixed diff highlight background colors not extending when scrolling horizontally.
 - Enhanced active/selected tab highlight contrast in the UI.
 
