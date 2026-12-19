@@ -1,7 +1,10 @@
 //! GitHub pull request support: list, detail, comments, CI checks and merge.
 
 use crate::github::{api_base_url, normalize_host, shared_http_client};
+#[cfg(not(test))]
 use crate::store::{get_token, load_state};
+#[cfg(test)]
+use tests::mock_store::{get_token, load_state};
 use reqwest::header::ACCEPT;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -610,7 +613,182 @@ pub async fn create(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_remote;
+    use super::*;
+    use crate::store::{AppStateData, GitHubAccount};
+    use std::sync::{Arc, Mutex, OnceLock};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    pub(super) mod mock_store {
+        use crate::store::AppStateData;
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+
+        #[derive(Default)]
+        pub struct MockStoreState {
+            pub state: Option<Result<AppStateData, String>>,
+            pub tokens: HashMap<String, Result<String, String>>,
+        }
+
+        pub fn store() -> &'static Mutex<MockStoreState> {
+            static STORE: OnceLock<Mutex<MockStoreState>> = OnceLock::new();
+            STORE.get_or_init(|| Mutex::new(MockStoreState::default()))
+        }
+
+        pub fn set_state(res: Result<AppStateData, String>) {
+            store().lock().unwrap().state = Some(res);
+        }
+
+        pub fn set_token(id: &str, res: Result<String, String>) {
+            store().lock().unwrap().tokens.insert(id.to_string(), res);
+        }
+
+        pub fn clear() {
+            let mut s = store().lock().unwrap();
+            s.state = None;
+            s.tokens.clear();
+        }
+
+        pub fn load_state() -> Result<AppStateData, String> {
+            store()
+                .lock()
+                .unwrap()
+                .state
+                .clone()
+                .unwrap_or_else(|| Ok(AppStateData::default()))
+        }
+
+        pub fn get_token(account_id: &str) -> Result<String, String> {
+            store()
+                .lock()
+                .unwrap()
+                .tokens
+                .get(account_id)
+                .cloned()
+                .unwrap_or_else(|| Err(format!("No token for {account_id}")))
+        }
+    }
+
+    fn test_guard() -> &'static tokio::sync::Mutex<()> {
+        static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    }
+
+    fn make_account(id: &str, host: &str) -> GitHubAccount {
+        GitHubAccount {
+            id: id.to_string(),
+            login: "octocat".to_string(),
+            name: "Octocat".to_string(),
+            email: "octo@example.com".to_string(),
+            avatar_url: String::new(),
+            host: host.to_string(),
+            auth_method: "pat".to_string(),
+            created_at: "2024-01-01T00:00:00Z".to_string(),
+        }
+    }
+
+    fn create_temp_git_repo(remote_name: Option<&str>, remote_url: Option<&str>) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("git_studio_pulls_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = Command::new("git")
+            .current_dir(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        if let (Some(name), Some(url)) = (remote_name, remote_url) {
+            let st = Command::new("git")
+                .current_dir(&dir)
+                .args(["remote", "add", name, url])
+                .status()
+                .unwrap();
+            assert!(st.success());
+        }
+        dir
+    }
+
+    async fn spawn_mock_server<F>(handler: F) -> (u16, tokio::task::JoinHandle<()>)
+    where
+        F: Fn(String, String, String) -> (u16, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handler = Arc::new(handler);
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let handler = handler.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    let header_end;
+                    loop {
+                        let n = match socket.read(&mut tmp).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => n,
+                        };
+                        buf.extend_from_slice(&tmp[..n]);
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            header_end = pos + 4;
+                            break;
+                        }
+                    }
+                    let header_str = String::from_utf8_lossy(&buf[..header_end]).to_string();
+                    let mut lines = header_str.lines();
+                    let req_line = lines.next().unwrap_or("");
+                    let mut parts = req_line.split_whitespace();
+                    let method = parts.next().unwrap_or("GET").to_string();
+                    let path = parts.next().unwrap_or("/").to_string();
+                    let mut content_len = 0usize;
+                    for line in lines {
+                        if let Some((k, v)) = line.split_once(':') {
+                            if k.eq_ignore_ascii_case("content-length") {
+                                content_len = v.trim().parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    while buf.len() < header_end + content_len {
+                        let n = match socket.read(&mut tmp).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => n,
+                        };
+                        buf.extend_from_slice(&tmp[..n]);
+                    }
+                    let body = String::from_utf8_lossy(&buf[header_end..]).to_string();
+                    let (status, resp_body) = handler(method, path, body);
+                    let reason = match status {
+                        200 => "OK",
+                        201 => "Created",
+                        204 => "No Content",
+                        404 => "Not Found",
+                        422 => "Unprocessable Entity",
+                        _ => "Error",
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp_body.len(),
+                        resp_body
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        (port, handle)
+    }
+
+    fn setup_mock_repo_and_store(port: u16) -> (std::path::PathBuf, String) {
+        let host = format!("mock.{port}.local");
+        let dir = create_temp_git_repo(Some("origin"), Some(&format!("https://{host}/octo/repo.git")));
+        let mut state = AppStateData::default();
+        state.accounts.push(make_account("acc1", &host));
+        state.default_account_id = Some("acc1".to_string());
+        mock_store::set_state(Ok(state));
+        mock_store::set_token("acc1", Ok("tok_123".to_string()));
+        (dir, host)
+    }
 
     #[test]
     fn parses_remote_urls() {
@@ -619,6 +797,514 @@ mod tests {
         assert_eq!(parse_remote("git@github.com:o/r.git"), exp);
         assert_eq!(parse_remote("ssh://git@github.com/o/r"), exp);
         assert_eq!(parse_remote("https://user:tok@github.com/o/r"), exp);
+        assert_eq!(parse_remote("https://github.com:443/o/r.git"), exp);
         assert_eq!(parse_remote("/local/path"), None);
+        assert_eq!(parse_remote("https://github.com/o/r/extra"), None);
+        assert_eq!(parse_remote("https://github.com//r"), None);
+        assert_eq!(parse_remote("https://github.com/o/"), None);
+    }
+
+    #[test]
+    fn helper_functions_cover_all_branches() {
+        assert_eq!(user_of(&json!({"user": {"login": "a", "avatar_url": "u"}})), ("a".into(), "u".into()));
+        assert_eq!(user_of(&json!({"author": {"login": "b"}})), ("b".into(), "".into()));
+        assert_eq!(user_of(&json!({})), ("ghost".into(), "".into()));
+
+        let pr = summarize_pr(&json!({
+            "number": 1,
+            "title": "T",
+            "state": "closed",
+            "merged": true,
+            "labels": [{"name": "bug", "color": "f00"}]
+        }));
+        assert_eq!(pr["merged"], true);
+        assert_eq!(pr["labels"][0]["name"], "bug");
+
+        assert_eq!(check_state_from_run(&json!({"status": "in_progress"})), "pending");
+        assert_eq!(check_state_from_run(&json!({"status": "completed", "conclusion": "success"})), "success");
+        assert_eq!(check_state_from_run(&json!({"status": "completed", "conclusion": "neutral"})), "skipped");
+        assert_eq!(check_state_from_run(&json!({"status": "completed", "conclusion": "skipped"})), "skipped");
+        assert_eq!(check_state_from_run(&json!({"status": "completed", "conclusion": "failure"})), "failure");
+
+        assert_eq!(
+            duration_secs(&json!({"started_at": "2024-01-01T00:00:00Z", "completed_at": "2024-01-01T00:01:30Z"})),
+            Some(90)
+        );
+        assert_eq!(
+            duration_secs(&json!({"started_at": "2024-01-01T00:02:00Z", "completed_at": "2024-01-01T00:01:00Z"})),
+            Some(0)
+        );
+        assert_eq!(duration_secs(&json!({"started_at": "bad"})), None);
+        assert_eq!(duration_secs(&json!({})), None);
+    }
+
+    #[tokio::test]
+    async fn resolve_target_covers_remote_and_account_selection() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        // Non-git dir -> no remote
+        let non_git = std::env::temp_dir().join(format!("git_studio_nongit_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&non_git).unwrap();
+        assert!(resolve_target(non_git.to_str().unwrap(), None).is_err());
+        let _ = std::fs::remove_dir_all(&non_git);
+
+        // Fallback to non-origin remote (upstream)
+        let dir = create_temp_git_repo(Some("upstream"), Some("https://github.com/octo/demo.git"));
+
+        // load_state error
+        mock_store::set_state(Err("state err".into()));
+        assert_eq!(resolve_target(dir.to_str().unwrap(), None).err().unwrap(), "state err");
+
+        // No account for host
+        mock_store::set_state(Ok(AppStateData::default()));
+        assert!(resolve_target(dir.to_str().unwrap(), None).err().unwrap().contains("No GitHub account"));
+
+        // Account selection: explicit, default, fallback first matching host
+        let mut state = AppStateData::default();
+        state.accounts.push(make_account("a1", "github.com"));
+        state.accounts.push(make_account("a2", "github.com"));
+        state.default_account_id = Some("a2".to_string());
+        mock_store::set_state(Ok(state.clone()));
+        mock_store::set_token("a1", Ok("tok1".into()));
+        mock_store::set_token("a2", Ok("tok2".into()));
+
+        let t1 = resolve_target(dir.to_str().unwrap(), Some("a1".into())).unwrap();
+        assert_eq!(t1.token, "tok1");
+        let t2 = resolve_target(dir.to_str().unwrap(), None).unwrap();
+        assert_eq!(t2.token, "tok2");
+
+        // Fallback to first matching host when default_account_id is None
+        state.default_account_id = None;
+        mock_store::set_state(Ok(state));
+        let t3 = resolve_target(dir.to_str().unwrap(), Some("nonexistent".into())).unwrap();
+        assert_eq!(t3.token, "tok1");
+
+        // Token error
+        mock_store::set_token("a1", Err("keychain err".into()));
+        assert_eq!(resolve_target(dir.to_str().unwrap(), Some("a1".into())).err().unwrap(), "keychain err");
+
+        let _ = std::fs::remove_dir_all(&dir);
+        mock_store::clear();
+    }
+
+    #[tokio::test]
+    async fn gh_send_handles_errors_and_empty_body() {
+        // Network error (closed port)
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let req = shared_http_client().get(format!("http://127.0.0.1:{closed_port}/test"));
+        assert!(gh_send(req).await.unwrap_err().contains("GitHub request failed"));
+
+        let (port, handle) = spawn_mock_server(|_m, path, _b| match path.as_str() {
+            "/json-err" => (422, r#"{"message":"Validation Failed"}"#.into()),
+            "/text-err" => (500, "internal error".into()),
+            "/empty-ok" => (204, String::new()),
+            _ => (200, r#"{"ok":true}"#.into()),
+        })
+        .await;
+
+        let e1 = gh_send(shared_http_client().get(format!("http://127.0.0.1:{port}/json-err")))
+            .await
+            .unwrap_err();
+        assert!(e1.contains("Validation Failed"));
+
+        let e2 = gh_send(shared_http_client().get(format!("http://127.0.0.1:{port}/text-err")))
+            .await
+            .unwrap_err();
+        assert!(e2.contains("internal error"));
+
+        let v = gh_send(shared_http_client().get(format!("http://127.0.0.1:{port}/empty-ok")))
+            .await
+            .unwrap();
+        assert_eq!(v, Value::Null);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn list_detail_comments_files_and_mutations() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        let pr_calls = Arc::new(Mutex::new(0u32));
+        let pr_calls_srv = pr_calls.clone();
+
+        let (port, handle) = spawn_mock_server(move |method, path, _body| {
+            if method == "GET" && path.starts_with("/repos/octo/repo/pulls?") {
+                return (
+                    200,
+                    json!([{
+                        "number": 42,
+                        "title": "Fix bug",
+                        "state": "open",
+                        "draft": false,
+                        "user": {"login": "dev", "avatar_url": "https://a"},
+                        "head": {"ref": "feat", "sha": "abc123", "repo": {"full_name": "octo/repo"}},
+                        "base": {"ref": "main"},
+                        "html_url": "https://example/42"
+                    }])
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path == "/repos/octo/repo/pulls/42" {
+                let mut c = pr_calls_srv.lock().unwrap();
+                *c += 1;
+                let mergeable = if *c == 1 { Value::Null } else { json!(true) };
+                return (
+                    200,
+                    json!({
+                        "number": 42,
+                        "title": "Fix bug",
+                        "state": "open",
+                        "mergeable": mergeable,
+                        "mergeable_state": "clean",
+                        "body": "PR body",
+                        "additions": 10,
+                        "deletions": 2,
+                        "changed_files": 1,
+                        "commits": 1,
+                        "head": {"ref": "feat", "sha": "abc123"},
+                        "base": {"ref": "main"}
+                    })
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path == "/repos/octo/repo" {
+                return (
+                    200,
+                    json!({
+                        "allow_merge_commit": true,
+                        "allow_squash_merge": false,
+                        "allow_rebase_merge": true,
+                        "permissions": {"push": true}
+                    })
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/repos/octo/repo/issues/42/comments") {
+                return (
+                    200,
+                    json!([{
+                        "id": 1, "user": {"login": "u1"}, "body": "hi",
+                        "created_at": "2024-01-01T00:00:02Z", "html_url": "https://c1"
+                    }])
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/repos/octo/repo/pulls/42/reviews") {
+                return (
+                    200,
+                    json!([
+                        {"id": 2, "state": "PENDING", "body": "draft"},
+                        {"id": 3, "state": "COMMENTED", "body": "   "},
+                        {"id": 4, "state": "APPROVED", "body": "lgtm", "user": {"login": "rev"}, "submitted_at": "2024-01-01T00:00:01Z"}
+                    ])
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/repos/octo/repo/pulls/42/comments") {
+                return (
+                    200,
+                    json!([{
+                        "id": 5, "user": {"login": "u2"}, "body": "nit",
+                        "created_at": "2024-01-01T00:00:03Z", "path": "a.rs", "original_line": 12, "diff_hunk": "@@"
+                    }])
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/repos/octo/repo/pulls/42/files") {
+                return (
+                    200,
+                    json!([{
+                        "filename": "a.rs", "previous_filename": "old.rs", "status": "renamed",
+                        "additions": 3, "deletions": 1, "changes": 4, "patch": "+hi"
+                    }])
+                    .to_string(),
+                );
+            }
+            if method == "PUT" && path == "/repos/octo/repo/pulls/42/merge" {
+                return (200, json!({"merged": true, "message": "Merged"}).to_string());
+            }
+            if method == "PATCH" && path == "/repos/octo/repo/pulls/42" {
+                return (200, json!({"state": "closed"}).to_string());
+            }
+            if method == "POST" && path == "/repos/octo/repo/issues/42/comments" {
+                return (201, json!({"id": 99}).to_string());
+            }
+            if method == "POST" && path == "/repos/octo/repo/pulls/42/reviews" {
+                return (200, json!({"id": 77, "state": "APPROVED"}).to_string());
+            }
+            if method == "POST" && path == "/repos/octo/repo/pulls" {
+                return (201, json!({"number": 43, "title": "New PR", "state": "open"}).to_string());
+            }
+            (404, r#"{"message":"not found"}"#.into())
+        })
+        .await;
+
+        let (dir, _host) = setup_mock_repo_and_store(port);
+        let rp = dir.to_str().unwrap().to_string();
+
+        // list (open, closed, all, default)
+        let l1 = list(rp.clone(), None, "open".into()).await.unwrap();
+        assert_eq!(l1["pulls"].as_array().unwrap().len(), 1);
+        let _ = list(rp.clone(), None, "closed".into()).await.unwrap();
+        let _ = list(rp.clone(), None, "all".into()).await.unwrap();
+        let _ = list(rp.clone(), None, "other".into()).await.unwrap();
+
+        // detail (triggers 1.5s retry because first response has mergeable: null)
+        let d = detail(rp.clone(), None, 42).await.unwrap();
+        assert_eq!(d["mergeable"], true);
+        assert_eq!(d["allowedMethods"]["squash"], false);
+        assert_eq!(d["canMerge"], true);
+
+        // comments
+        let c = comments(rp.clone(), None, 42).await.unwrap();
+        let arr = c.as_array().unwrap();
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[0]["kind"], "review");
+        assert_eq!(arr[1]["kind"], "comment");
+        assert_eq!(arr[2]["kind"], "inline");
+        assert_eq!(arr[2]["line"], 12);
+
+        // files
+        let f = files(rp.clone(), None, 42).await.unwrap();
+        assert_eq!(f[0]["filename"], "a.rs");
+
+        // merge
+        let m1 = merge(
+            rp.clone(),
+            None,
+            42,
+            "squash".into(),
+            Some("Title".into()),
+            Some("Msg".into()),
+            Some("abc".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m1["merged"], true);
+        let _ = merge(rp.clone(), None, 42, "rebase".into(), None, None, None).await.unwrap();
+        let _ = merge(rp.clone(), None, 42, "unknown".into(), None, None, None).await.unwrap();
+
+        // set_state
+        set_state(rp.clone(), None, 42, "closed".into()).await.unwrap();
+        set_state(rp.clone(), None, 42, "open".into()).await.unwrap();
+
+        // add_comment
+        assert!(add_comment(rp.clone(), None, 42, "   ".into()).await.is_err());
+        add_comment(rp.clone(), None, 42, "Nice work".into()).await.unwrap();
+
+        // submit_review
+        assert!(submit_review(rp.clone(), None, 42, "BAD".into(), None).await.is_err());
+        assert!(submit_review(rp.clone(), None, 42, "REQUEST_CHANGES".into(), Some(" ".into())).await.is_err());
+        let r1 = submit_review(rp.clone(), None, 42, "APPROVE".into(), None).await.unwrap();
+        assert_eq!(r1["id"], 77);
+        let _ = submit_review(rp.clone(), None, 42, "COMMENT".into(), Some("note".into())).await.unwrap();
+
+        // create
+        assert!(create(rp.clone(), None, " ".into(), None, "h".into(), "b".into(), false).await.is_err());
+        assert!(create(rp.clone(), None, "t".into(), None, " ".into(), "b".into(), false).await.is_err());
+        assert!(create(rp.clone(), None, "t".into(), None, "h".into(), " ".into(), false).await.is_err());
+        assert!(create(rp.clone(), None, "t".into(), None, "main".into(), "main".into(), false).await.is_err());
+        let cr = create(rp.clone(), None, "New PR".into(), Some("desc".into()), "feat".into(), "main".into(), true)
+            .await
+            .unwrap();
+        assert_eq!(cr["number"], 43);
+
+        handle.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+        mock_store::clear();
+    }
+
+    #[tokio::test]
+    async fn checks_branch_status_and_rerun_checks() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        let mode = Arc::new(Mutex::new("all_ok".to_string()));
+        let mode_srv = mode.clone();
+
+        let (port, handle) = spawn_mock_server(move |method, path, _body| {
+            let m = mode_srv.lock().unwrap().clone();
+            if method == "GET" && path.starts_with("/repos/octo/repo/pulls?state=open&head=") {
+                if m == "no_pr" {
+                    return (200, "[]".into());
+                }
+                return (
+                    200,
+                    json!([{"number": 7, "title": "Branch PR", "state": "open", "head": {"sha": "sha1"}}]).to_string(),
+                );
+            }
+            if method == "GET" && path.contains("/check-runs") {
+                if m == "both_err" {
+                    return (500, r#"{"message":"boom"}"#.into());
+                }
+                if m == "empty" {
+                    return (200, json!({"check_runs": []}).to_string());
+                }
+                if m == "pending" {
+                    return (
+                        200,
+                        json!({"check_runs": [{"name": "build", "status": "queued", "app": {"name": "CI"}}]}).to_string(),
+                    );
+                }
+                return (
+                    200,
+                    json!({"check_runs": [
+                        {
+                            "name": "test", "status": "completed", "conclusion": "success",
+                            "check_suite": {"id": 100},
+                            "output": {"title": "ok", "summary": "all passed"},
+                            "app": {"name": "GitHub Actions"},
+                            "details_url": "https://d",
+                            "started_at": "2024-01-01T00:00:00Z",
+                            "completed_at": "2024-01-01T00:00:10Z"
+                        },
+                        {
+                            "name": "lint", "status": "completed", "conclusion": "failure",
+                            "output": {"text": "failed"},
+                            "html_url": "https://h"
+                        }
+                    ]})
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.ends_with("/status") {
+                if m == "both_err" {
+                    return (500, r#"{"message":"boom2"}"#.into());
+                }
+                if m == "empty" || m == "pending" {
+                    return (200, json!({"statuses": []}).to_string());
+                }
+                if m == "success_only" {
+                    return (
+                        200,
+                        json!({"statuses": [{"context": "ci", "state": "success", "description": "ok"}]}).to_string(),
+                    );
+                }
+                return (
+                    200,
+                    json!({"statuses": [
+                        {"context": "s1", "state": "success"},
+                        {"context": "s2", "state": "pending"},
+                        {"context": "s3", "state": "error"}
+                    ]})
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.contains("/actions/runs") {
+                if m == "rerun_none" {
+                    return (200, json!({"workflow_runs": []}).to_string());
+                }
+                if m == "rerun_many_failed" {
+                    let runs: Vec<Value> = (1..=10)
+                        .map(|i| json!({"id": i, "check_suite_id": 100 + i, "name": "CI", "status": "completed", "conclusion": "failure"}))
+                        .collect();
+                    return (200, json!({"workflow_runs": runs}).to_string());
+                }
+                if m == "rerun_all_passed" {
+                    return (
+                        200,
+                        json!({"workflow_runs": [{"id": 50, "status": "completed", "conclusion": "success"}]}).to_string(),
+                    );
+                }
+                return (
+                    200,
+                    json!({"workflow_runs": [{"id": 500, "check_suite_id": 100, "name": "Workflow CI"}]}).to_string(),
+                );
+            }
+            if method == "POST" && path.contains("/rerun-failed-jobs") {
+                if path.contains("/runs/1/") || path.contains("/runs/10/") {
+                    return (500, r#"{"message":"rerun fail"}"#.into());
+                }
+                return (201, "{}".into());
+            }
+            if method == "POST" && path.contains("/rerun") {
+                if m == "rerun_all_fail" {
+                    return (500, r#"{"message":"all fail"}"#.into());
+                }
+                return (201, "{}".into());
+            }
+            (404, r#"{"message":"not found"}"#.into())
+        })
+        .await;
+
+        let (dir, _host) = setup_mock_repo_and_store(port);
+        let rp = dir.to_str().unwrap().to_string();
+
+        // checks: failure overall (has check_runs + statuses + workflow_runs)
+        let c1 = checks(rp.clone(), None, "sha1".into()).await.unwrap();
+        assert_eq!(c1["overall"], "failure");
+        assert_eq!(c1["items"][0]["group"], "Workflow CI");
+        assert_eq!(c1["items"][0]["runId"], 500);
+
+        // checks: empty -> none
+        *mode.lock().unwrap() = "empty".into();
+        let c2 = checks(rp.clone(), None, "sha1".into()).await.unwrap();
+        assert_eq!(c2["overall"], "none");
+
+        // checks: pending -> pending
+        *mode.lock().unwrap() = "pending".into();
+        let c3 = checks(rp.clone(), None, "sha1".into()).await.unwrap();
+        assert_eq!(c3["overall"], "pending");
+
+        // checks: both_err -> Err
+        *mode.lock().unwrap() = "both_err".into();
+        assert!(checks(rp.clone(), None, "sha1".into()).await.is_err());
+
+        // checks: success overall
+        let t = resolve_target(dir.to_str().unwrap(), None).unwrap();
+        *mode.lock().unwrap() = "success_only".into();
+        // check-runs returns failure in default branch, so let's test via a quick check:
+        // Wait: in "success_only", check-runs returns lint failure; let's verify branch_status!
+        let bs = branch_status(rp.clone(), None, "feat".into()).await.unwrap();
+        assert_eq!(bs["pr"]["number"], 7);
+
+        *mode.lock().unwrap() = "no_pr".into();
+        let bs_none = branch_status(rp.clone(), None, "feat".into()).await.unwrap();
+        assert_eq!(bs_none, Value::Null);
+
+        // rerun_checks: 10 failed runs (exercises >= 8 throttle + errors in both loops)
+        *mode.lock().unwrap() = "rerun_many_failed".into();
+        let cnt = rerun_checks(rp.clone(), None, "sha1".into()).await.unwrap();
+        assert_eq!(cnt, 8);
+
+        // rerun_checks: all passed -> rerun
+        *mode.lock().unwrap() = "rerun_all_passed".into();
+        let cnt2 = rerun_checks(rp.clone(), None, "sha1".into()).await.unwrap();
+        assert_eq!(cnt2, 1);
+
+        // rerun_checks: none finished -> Err
+        *mode.lock().unwrap() = "rerun_none".into();
+        assert!(rerun_checks(rp.clone(), None, "sha1".into()).await.is_err());
+
+        // checks: overall == "success" with dedicated mock
+        let (p2, h2) = spawn_mock_server(|_m, path, _b| {
+            if path.contains("/check-runs") {
+                return (200, json!({"check_runs": [{"name": "ok", "status": "completed", "conclusion": "success"}]}).to_string());
+            }
+            if path.ends_with("/status") {
+                return (200, json!({"statuses": []}).to_string());
+            }
+            (200, json!({"workflow_runs": []}).to_string())
+        })
+        .await;
+        let t_ok = Target {
+            base: format!("http://127.0.0.1:{p2}"),
+            owner: "octo".into(),
+            repo: "repo".into(),
+            token: "tok".into(),
+            host: "github.com".into(),
+        };
+        let c_ok = checks_with_target(&t_ok, "sha1").await.unwrap();
+        assert_eq!(c_ok["overall"], "success");
+        assert_eq!(t.host, format!("mock.{port}.local"));
+
+        h2.abort();
+        handle.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+        mock_store::clear();
     }
 }

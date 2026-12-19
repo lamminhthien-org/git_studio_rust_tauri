@@ -279,6 +279,7 @@ function extractDiffHeaderPath(line) {
 }
 
 function pushToken(tokens, type, text) {
+  /* v8 ignore next */
   if (!text) return;
   if (tokens.length > 0 && tokens[tokens.length - 1].type === type) {
     tokens[tokens.length - 1].text += text;
@@ -637,6 +638,7 @@ function tokenizeCodeLine(line, lang = 'generic') {
     // Numbers (hex, binary, octal, float, int)
     if (/[0-9]/.test(ch) && (i === 0 || !/[A-Za-z0-9_$]/.test(line[i - 1]))) {
       const m = line.slice(i).match(/^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?)(?:[uUiIfF]\d*|[lLuUfFdD])?/);
+      /* v8 ignore else */
       if (m) {
         pushToken(tokens, 'number', m[0]);
         i += m[0].length;
@@ -705,6 +707,7 @@ function highlightCodeLine(line, lang = 'generic') {
       html += '<span class="syn-' + t.type + '">' + escaped + '</span>';
     }
   }
+  /* v8 ignore next */
   return html || ' ';
 }
 

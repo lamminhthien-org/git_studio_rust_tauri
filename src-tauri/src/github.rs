@@ -1,7 +1,8 @@
-use crate::store::{
-    delete_token, get_token, load_state, now_iso, save_state, store_token, AppStateData,
-    GitHubAccount,
-};
+#[cfg(not(test))]
+use crate::store::{delete_token, get_token, load_state, save_state, store_token};
+use crate::store::{now_iso, AppStateData, GitHubAccount};
+#[cfg(test)]
+use tests::mock_store::{delete_token, get_token, load_state, save_state, store_token};
 use reqwest::header::ACCEPT;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -76,6 +77,10 @@ pub fn normalize_host(host: &str) -> String {
 
 pub(crate) fn api_base_url(host: &str) -> String {
     let h = normalize_host(host);
+    #[cfg(test)]
+    if let Some(port) = h.strip_prefix("mock.").and_then(|s| s.strip_suffix(".local")) {
+        return format!("http://127.0.0.1:{port}");
+    }
     if h == "github.com" {
         "https://api.github.com".to_string()
     } else {
@@ -235,8 +240,13 @@ pub async fn login_with_pat(host: String, token: String) -> Result<GitHubAccount
 
 /// Detect and import all accounts logged into GitHub CLI (`gh`).
 pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
-    let discovered_tokens: Vec<(String, String)> = tokio::task::spawn_blocking(|| {
-        let output = Command::new("gh")
+    #[cfg(not(test))]
+    let gh_exe = "gh".to_string();
+    #[cfg(test)]
+    let gh_exe = tests::gh_bin();
+
+    let discovered_tokens: Vec<(String, String)> = tokio::task::spawn_blocking(move || {
+        let output = Command::new(&gh_exe)
             .args(["auth", "status"])
             .output()
             .map_err(|e| {
@@ -288,11 +298,11 @@ pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
         let mut tokens = Vec::new();
         for (host, login) in discovered {
             // Try `gh auth token --hostname <host> --user <login>` first (gh >= 2.40 multi-account)
-            let token_out = Command::new("gh")
+            let token_out = Command::new(&gh_exe)
                 .args(["auth", "token", "--hostname", &host, "--user", &login])
                 .output()
                 .or_else(|_| {
-                    Command::new("gh")
+                    Command::new(&gh_exe)
                         .args(["auth", "token", "--hostname", &host])
                         .output()
                 });
@@ -303,7 +313,7 @@ pub async fn import_gh_cli_accounts() -> Result<Vec<GitHubAccount>, String> {
                 }
                 _ => {
                     // Fallback without --user
-                    match Command::new("gh")
+                    match Command::new(&gh_exe)
                         .args(["auth", "token", "--hostname", &host])
                         .output()
                     {
@@ -901,6 +911,188 @@ pub async fn search_github_repositories(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::SavedRepo;
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    pub(super) mod mock_store {
+        use crate::store::AppStateData;
+        use std::collections::HashMap;
+        use std::sync::{Mutex, OnceLock};
+
+        #[derive(Default)]
+        pub struct MockStoreState {
+            pub state: Option<Result<AppStateData, String>>,
+            pub save_err: Option<String>,
+            pub store_token_err: Option<String>,
+            pub tokens: HashMap<String, Result<String, String>>,
+        }
+
+        pub fn store() -> &'static Mutex<MockStoreState> {
+            static STORE: OnceLock<Mutex<MockStoreState>> = OnceLock::new();
+            STORE.get_or_init(|| Mutex::new(MockStoreState::default()))
+        }
+
+        pub fn clear() {
+            let mut s = store().lock().unwrap();
+            s.state = None;
+            s.save_err = None;
+            s.store_token_err = None;
+            s.tokens.clear();
+        }
+
+        pub fn set_state(res: Result<AppStateData, String>) {
+            store().lock().unwrap().state = Some(res);
+        }
+
+        pub fn set_token(id: &str, res: Result<String, String>) {
+            store().lock().unwrap().tokens.insert(id.to_string(), res);
+        }
+
+        pub fn load_state() -> Result<AppStateData, String> {
+            store()
+                .lock()
+                .unwrap()
+                .state
+                .clone()
+                .unwrap_or_else(|| Ok(AppStateData::default()))
+        }
+
+        pub fn save_state(state: &AppStateData) -> Result<(), String> {
+            let mut s = store().lock().unwrap();
+            if let Some(err) = &s.save_err {
+                return Err(err.clone());
+            }
+            s.state = Some(Ok(state.clone()));
+            Ok(())
+        }
+
+        pub fn store_token(account_id: &str, token: &str) -> Result<(), String> {
+            let mut s = store().lock().unwrap();
+            if let Some(err) = &s.store_token_err {
+                return Err(err.clone());
+            }
+            s.tokens.insert(account_id.to_string(), Ok(token.to_string()));
+            Ok(())
+        }
+
+        pub fn get_token(account_id: &str) -> Result<String, String> {
+            store()
+                .lock()
+                .unwrap()
+                .tokens
+                .get(account_id)
+                .cloned()
+                .unwrap_or_else(|| Err(format!("No token for {account_id}")))
+        }
+
+        pub fn delete_token(account_id: &str) {
+            store().lock().unwrap().tokens.remove(account_id);
+        }
+    }
+
+    fn gh_bin_store() -> &'static Mutex<String> {
+        static BIN: OnceLock<Mutex<String>> = OnceLock::new();
+        BIN.get_or_init(|| Mutex::new("gh".to_string()))
+    }
+
+    pub(super) fn gh_bin() -> String {
+        gh_bin_store().lock().unwrap().clone()
+    }
+
+    fn set_gh_bin(path: &str) {
+        *gh_bin_store().lock().unwrap() = path.to_string();
+    }
+
+    fn test_guard() -> &'static tokio::sync::Mutex<()> {
+        static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    }
+
+    fn make_account(id: &str, host: &str, login: &str) -> GitHubAccount {
+        GitHubAccount {
+            id: id.to_string(),
+            login: login.to_string(),
+            name: login.to_string(),
+            email: format!("{login}@example.com"),
+            avatar_url: String::new(),
+            host: host.to_string(),
+            auth_method: "pat".to_string(),
+            created_at: "2024-01-01T00:00:00Z".to_string(),
+        }
+    }
+
+    async fn spawn_mock_server<F>(handler: F) -> (u16, tokio::task::JoinHandle<()>)
+    where
+        F: Fn(String, String) -> (u16, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handler = Arc::new(handler);
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let handler = handler.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let Ok(n) = socket.read(&mut tmp).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&tmp[..n]);
+                        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    let header_str = String::from_utf8_lossy(&buf).to_string();
+                    let req_line = header_str.lines().next().unwrap_or("");
+                    let mut parts = req_line.split_whitespace();
+                    let method = parts.next().unwrap_or("GET").to_string();
+                    let path = parts.next().unwrap_or("/").to_string();
+                    let (status, resp_body) = handler(method, path);
+                    let resp = format!(
+                        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp_body.len(),
+                        resp_body
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        (port, handle)
+    }
+
+    async fn closed_port() -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    }
+
+    #[test]
+    fn normalize_and_api_base_and_validation() {
+        assert_eq!(normalize_host(""), "github.com");
+        assert_eq!(normalize_host("  https://GitHub.com/ "), "github.com");
+        assert_eq!(normalize_host("http://ghe.example.com/"), "ghe.example.com");
+        assert_eq!(api_base_url("github.com"), "https://api.github.com");
+        assert_eq!(api_base_url("ghe.example.com"), "https://ghe.example.com/api/v3");
+        assert_eq!(api_base_url("mock.1234.local"), "http://127.0.0.1:1234");
+
+        assert!(validate_repository_name("my-repo_1.0").is_ok());
+        assert!(validate_repository_name("").is_err());
+        assert!(validate_repository_name(".").is_err());
+        assert!(validate_repository_name("..").is_err());
+        assert!(validate_repository_name("a/b").is_err());
+        assert!(validate_repository_name(&"a".repeat(101)).is_err());
+    }
 
     #[test]
     fn build_search_query_combines_filters() {
@@ -924,6 +1116,23 @@ mod tests {
             q,
             "git client user:torvalds user:octocat topic:rust topic:tauri language:Rust stars:>=500 Cargo.toml"
         );
+
+        let empty_params = GitHubSearchParams {
+            query: "   ".to_string(),
+            author: None,
+            topic: None,
+            language: None,
+            min_stars: Some(0),
+            filename: None,
+            sort: None,
+            order: None,
+            per_page: None,
+            page: None,
+            has_releases: None,
+            installer_ext: None,
+            account_id: None,
+        };
+        assert_eq!(build_github_search_query(&empty_params), "stars:>=1000");
     }
 
     #[test]
@@ -934,5 +1143,386 @@ mod tests {
         assert!(matches_installer_filter("app-setup.exe", Some("exe")));
         assert!(!matches_installer_filter("source.txt", None));
         assert!(!matches_installer_filter("app.dmg", Some(".exe")));
+    }
+
+    #[tokio::test]
+    async fn account_store_operations_and_login_with_pat() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        // Empty token rejected
+        assert!(login_with_pat("github.com".into(), "  ".into()).await.is_err());
+
+        // Network error in fetch_user_profile
+        let cp = closed_port().await;
+        assert!(login_with_pat(format!("mock.{cp}.local"), "tok".into()).await.is_err());
+
+        let mode = Arc::new(Mutex::new("ok_full".to_string()));
+        let mode_srv = mode.clone();
+        let (port, handle) = spawn_mock_server(move |_m, path| {
+            let m = mode_srv.lock().unwrap().clone();
+            if path == "/user" {
+                return match m.as_str() {
+                    "err_401" => (401, "unauthorized".into()),
+                    "bad_json" => (200, "not-json".into()),
+                    "no_email_primary" | "no_email_first" | "no_email_empty" => (
+                        200,
+                        json!({"login": "octo", "name": "  ", "email": null, "avatar_url": null}).to_string(),
+                    ),
+                    _ => (
+                        200,
+                        json!({"login": "octo", "name": "Octo Cat", "email": "octo@gh.com", "avatar_url": "https://av"}).to_string(),
+                    ),
+                };
+            }
+            if path == "/user/emails" {
+                return match m.as_str() {
+                    "no_email_primary" => (
+                        200,
+                        json!([
+                            {"email": "a@b.com", "primary": false, "verified": true},
+                            {"email": "p@b.com", "primary": true, "verified": true}
+                        ])
+                        .to_string(),
+                    ),
+                    "no_email_first" => (
+                        200,
+                        json!([{"email": "first@b.com", "primary": false, "verified": false}]).to_string(),
+                    ),
+                    _ => (200, "[]".into()),
+                };
+            }
+            (404, "not found".into())
+        })
+        .await;
+
+        let host = format!("mock.{port}.local");
+
+        // 401 error
+        *mode.lock().unwrap() = "err_401".into();
+        assert!(login_with_pat(host.clone(), "tok".into()).await.is_err());
+
+        // bad JSON
+        *mode.lock().unwrap() = "bad_json".into();
+        assert!(login_with_pat(host.clone(), "tok".into()).await.is_err());
+
+        // Success: creates new account + sets default_account_id
+        *mode.lock().unwrap() = "ok_full".into();
+        let a1 = login_with_pat(host.clone(), "tok1".into()).await.unwrap();
+        assert_eq!(a1.login, "octo");
+        assert_eq!(a1.email, "octo@gh.com");
+
+        // Primary verified email fallback + updates existing account
+        *mode.lock().unwrap() = "no_email_primary".into();
+        let a2 = login_with_pat(host.clone(), "tok2".into()).await.unwrap();
+        assert_eq!(a2.id, a1.id);
+        assert_eq!(a2.email, "p@b.com");
+        assert_eq!(a2.name, "octo");
+
+        // First email fallback
+        *mode.lock().unwrap() = "no_email_first".into();
+        let a3 = login_with_pat(host.clone(), "tok3".into()).await.unwrap();
+        assert_eq!(a3.email, "first@b.com");
+
+        // Noreply email fallback
+        *mode.lock().unwrap() = "no_email_empty".into();
+        let a4 = login_with_pat(host.clone(), "tok4".into()).await.unwrap();
+        assert!(a4.email.starts_with("octo@users.noreply."));
+
+        // set_default_account & remove_account
+        let mut st = mock_store::load_state().unwrap();
+        st.accounts.push(make_account("acc2", &host, "second"));
+        st.repositories.push(SavedRepo {
+            id: "r1".into(),
+            name: "repo".into(),
+            path: "/tmp/repo".into(),
+            account_id: Some(a1.id.clone()),
+            last_opened_at: "2024-01-01".into(),
+        });
+        mock_store::set_state(Ok(st));
+
+        assert!(set_default_account("missing").is_err());
+        let st_def = set_default_account("acc2").unwrap();
+        assert_eq!(st_def.default_account_id.as_deref(), Some("acc2"));
+
+        let _ = set_default_account(&a1.id).unwrap();
+        let st_after = remove_account(&a1.id).unwrap();
+        assert_eq!(st_after.default_account_id.as_deref(), Some("acc2"));
+        assert_eq!(st_after.repositories[0].account_id, None);
+
+        handle.abort();
+        mock_store::clear();
+    }
+
+    #[tokio::test]
+    async fn import_gh_cli_accounts_covers_all_paths() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        // 1. NotFound
+        set_gh_bin("/nonexistent/gh-binary-for-test");
+        assert!(import_gh_cli_accounts().await.unwrap_err().contains("not installed"));
+
+        // 2. PermissionDenied (non-executable file)
+        let dir = std::env::temp_dir().join(format!("git_studio_gh_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let non_exec = dir.join("gh_noexec");
+        std::fs::write(&non_exec, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&non_exec, std::fs::Permissions::from_mode(0o644)).unwrap();
+        set_gh_bin(non_exec.to_str().unwrap());
+        assert!(import_gh_cli_accounts().await.unwrap_err().contains("Failed to run gh auth status"));
+
+        // 3. No accounts found
+        let empty_gh = dir.join("gh_empty");
+        std::fs::write(&empty_gh, "#!/bin/sh\necho 'not logged in'\n").unwrap();
+        std::fs::set_permissions(&empty_gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        set_gh_bin(empty_gh.to_str().unwrap());
+        assert!(import_gh_cli_accounts().await.unwrap_err().contains("No logged-in GitHub CLI accounts"));
+
+        // 4. Accounts found, tokens fail / invalid -> Err("Found gh accounts...")
+        let (port, handle) = spawn_mock_server(|_m, path| {
+            if path == "/user" {
+                return (
+                    200,
+                    json!({"login": "octo", "name": "Octo", "email": "o@e.com", "avatar_url": ""}).to_string(),
+                );
+            }
+            (404, "not found".into())
+        })
+        .await;
+        let host = format!("mock.{port}.local");
+
+        let bad_tok_gh = dir.join("gh_bad_tok");
+        let script_bad = format!(
+            "#!/bin/sh\nif [ \"$2\" = \"status\" ]; then\n  echo 'Logged in to {host} account octo (keyring)'\n  exit 0\nfi\nexit 1\n"
+        );
+        std::fs::write(&bad_tok_gh, script_bad).unwrap();
+        std::fs::set_permissions(&bad_tok_gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        set_gh_bin(bad_tok_gh.to_str().unwrap());
+        assert!(import_gh_cli_accounts().await.unwrap_err().contains("could not retrieve valid tokens"));
+
+        // 5. Success with both --user token and fallback without --user
+        let ok_gh = dir.join("gh_ok");
+        let script_ok = format!(
+            "#!/bin/sh\nif [ \"$2\" = \"status\" ]; then\n  echo 'Logged in to {host} account octo (keyring)'\n  echo 'Logged in to {host} as fallbackuser'\n  exit 0\nfi\nif [ \"$2\" = \"token\" ]; then\n  for arg in \"$@\"; do\n    if [ \"$arg\" = \"fallbackuser\" ]; then exit 1; fi\n  done\n  echo 'gho_valid_token'\n  exit 0\nfi\nexit 1\n"
+        );
+        std::fs::write(&ok_gh, script_ok).unwrap();
+        std::fs::set_permissions(&ok_gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        set_gh_bin(ok_gh.to_str().unwrap());
+        let imported = import_gh_cli_accounts().await.unwrap();
+        assert_eq!(imported.len(), 2);
+
+        handle.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+        mock_store::clear();
+    }
+
+    #[tokio::test]
+    async fn create_repository_and_list_account_repos() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        // Invalid name / account not found
+        assert!(create_repository("acc1", "bad/name", "", false).await.is_err());
+        assert!(create_repository("missing", "good-repo", "", false).await.is_err());
+        assert!(list_account_repos("missing").await.is_err());
+
+        // Network error
+        let cp = closed_port().await;
+        let mut st = AppStateData::default();
+        st.accounts.push(make_account("closed", &format!("mock.{cp}.local"), "u"));
+        mock_store::set_state(Ok(st));
+        mock_store::set_token("closed", Ok("tok".into()));
+        assert!(create_repository("closed", "good-repo", "", false).await.is_err());
+        assert!(list_account_repos("closed").await.is_err());
+
+        let mode = Arc::new(Mutex::new("ok".to_string()));
+        let mode_srv = mode.clone();
+        let (port, handle) = spawn_mock_server(move |method, path| {
+            let m = mode_srv.lock().unwrap().clone();
+            if m == "err" {
+                return (422, "error".into());
+            }
+            if m == "bad_json" {
+                return (200, "not-json".into());
+            }
+            let entry = json!({
+                "id": 1, "full_name": "octo/demo", "name": "demo",
+                "owner": {"login": "octo"}, "private": true,
+                "description": "desc", "clone_url": "https://gh/octo/demo.git",
+                "ssh_url": "git@gh:octo/demo.git", "default_branch": "main",
+                "updated_at": "2024-01-01", "language": "Rust"
+            });
+            if method == "POST" && path == "/user/repos" {
+                return (201, entry.to_string());
+            }
+            if method == "GET" && path.starts_with("/user/repos") {
+                return (200, json!([entry]).to_string());
+            }
+            (404, "not found".into())
+        })
+        .await;
+
+        let mut st = AppStateData::default();
+        st.accounts.push(make_account("acc1", &format!("mock.{port}.local"), "octo"));
+        mock_store::set_state(Ok(st));
+        mock_store::set_token("acc1", Ok("tok".into()));
+
+        let url = create_repository("acc1", "demo", "desc", true).await.unwrap();
+        assert_eq!(url, "https://gh/octo/demo.git");
+
+        let repos = list_account_repos("acc1").await.unwrap();
+        assert_eq!(repos.len(), 1);
+        assert_eq!(repos[0].full_name, "octo/demo");
+
+        *mode.lock().unwrap() = "err".into();
+        assert!(create_repository("acc1", "demo", "desc", true).await.is_err());
+        assert!(list_account_repos("acc1").await.is_err());
+
+        *mode.lock().unwrap() = "bad_json".into();
+        assert!(create_repository("acc1", "demo", "desc", true).await.is_err());
+        assert!(list_account_repos("acc1").await.is_err());
+
+        handle.abort();
+        mock_store::clear();
+    }
+
+    #[tokio::test]
+    async fn releases_and_search_github_repositories() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        // resolve_optional_auth when load_state fails or empty
+        mock_store::set_state(Err("err".into()));
+        let (b0, t0) = resolve_optional_auth(None).await;
+        assert_eq!(b0, "https://api.github.com");
+        assert!(t0.is_none());
+
+        mock_store::set_state(Ok(AppStateData::default()));
+        let (b1, t1) = resolve_optional_auth(None).await;
+        assert_eq!(b1, "https://api.github.com");
+        assert!(t1.is_none());
+
+        // Network errors
+        let cp = closed_port().await;
+        let mut st_closed = AppStateData::default();
+        st_closed.accounts.push(make_account("c1", &format!("mock.{cp}.local"), "u"));
+        mock_store::set_state(Ok(st_closed));
+        assert!(get_repo_releases("o".into(), "r".into(), Some("c1".into())).await.is_err());
+        let base_params = GitHubSearchParams {
+            query: "rust".into(),
+            author: None,
+            topic: None,
+            language: None,
+            min_stars: None,
+            filename: None,
+            sort: Some("stars".into()),
+            order: Some("desc".into()),
+            per_page: Some(10),
+            page: Some(1),
+            has_releases: None,
+            installer_ext: None,
+            account_id: Some("c1".into()),
+        };
+        assert!(search_github_repositories(base_params.clone()).await.is_err());
+
+        let mode = Arc::new(Mutex::new("ok".to_string()));
+        let mode_srv = mode.clone();
+        let (port, handle) = spawn_mock_server(move |_m, path| {
+            let m = mode_srv.lock().unwrap().clone();
+            if m == "err" {
+                return (500, "err".into());
+            }
+            if m == "bad_json" {
+                return (200, "bad".into());
+            }
+            if path.starts_with("/repos/o/r1/releases") {
+                return (
+                    200,
+                    json!([{
+                        "tag_name": "v1.0.0", "name": "", "html_url": "https://rel",
+                        "published_at": "2024-01-01", "prerelease": false,
+                        "assets": [{
+                            "name": "app.dmg", "size": 100, "download_count": 5,
+                            "browser_download_url": "https://dl", "content_type": "application/octet-stream"
+                        }]
+                    }])
+                    .to_string(),
+                );
+            }
+            if path.starts_with("/repos/o/r2/releases") {
+                return (404, "not found".into());
+            }
+            if path.starts_with("/search/repositories") {
+                return (
+                    200,
+                    json!({
+                        "total_count": 2,
+                        "incomplete_results": false,
+                        "items": [
+                            {
+                                "id": 1, "full_name": "o/r1", "name": "r1",
+                                "owner": {"login": "o", "avatar_url": "https://av"},
+                                "description": "d1", "html_url": "https://h1",
+                                "clone_url": "https://c1", "ssh_url": "git@s1",
+                                "default_branch": "main", "stargazers_count": 10,
+                                "forks_count": 2, "open_issues_count": 1,
+                                "language": "Rust", "topics": ["cli"],
+                                "updated_at": "2024-01-01",
+                                "license": {"spdx_id": "MIT", "name": "MIT License"}
+                            },
+                            {
+                                "id": 2, "full_name": "o/r2", "name": "r2",
+                                "owner": {"login": "o"},
+                                "html_url": "https://h2", "clone_url": "https://c2", "ssh_url": "git@s2",
+                                "stargazers_count": 5, "forks_count": 0, "open_issues_count": 0,
+                                "license": {"spdx_id": "NOASSERTION", "name": "Other"}
+                            }
+                        ]
+                    })
+                    .to_string(),
+                );
+            }
+            (404, "not found".into())
+        })
+        .await;
+
+        let mut st = AppStateData::default();
+        st.accounts.push(make_account("acc1", &format!("mock.{port}.local"), "o"));
+        st.default_account_id = Some("acc1".into());
+        mock_store::set_state(Ok(st));
+        mock_store::set_token("acc1", Ok("tok".into()));
+
+        // get_repo_releases ok
+        let rels = get_repo_releases("o".into(), "r1".into(), None).await.unwrap();
+        assert_eq!(rels.len(), 1);
+        assert_eq!(rels[0].name, "v1.0.0");
+
+        // search without releases filter
+        let mut p = base_params.clone();
+        p.account_id = None;
+        let res = search_github_repositories(p.clone()).await.unwrap();
+        assert_eq!(res.items.len(), 2);
+        assert_eq!(res.items[0].license_name, "MIT");
+        assert_eq!(res.items[1].license_name, "");
+
+        // search with releases + installer_ext filter (keeps r1, drops r2)
+        p.has_releases = Some(true);
+        p.installer_ext = Some(".dmg".into());
+        let res2 = search_github_repositories(p.clone()).await.unwrap();
+        assert_eq!(res2.items.len(), 1);
+        assert_eq!(res2.items[0].name, "r1");
+
+        // Error and bad JSON paths
+        *mode.lock().unwrap() = "err".into();
+        assert!(get_repo_releases("o".into(), "r1".into(), None).await.is_err());
+        assert!(search_github_repositories(p.clone()).await.is_err());
+
+        *mode.lock().unwrap() = "bad_json".into();
+        assert!(get_repo_releases("o".into(), "r1".into(), None).await.is_err());
+        assert!(search_github_repositories(p).await.is_err());
+
+        handle.abort();
+        mock_store::clear();
     }
 }

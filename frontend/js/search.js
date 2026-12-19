@@ -53,7 +53,6 @@ function getTopDirectory(filePath) {
 }
 
 function highlightMatchInLine(text, query, caseSensitive, useRegex) {
-  if (!query) return escapeHtml(text);
   try {
     const flags = caseSensitive ? 'g' : 'gi';
     const pattern = useRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

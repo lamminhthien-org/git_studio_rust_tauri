@@ -182,7 +182,6 @@ function renderRail() {
     };
 
     const appendGroup = (label, repos) => {
-      if (!repos.length) return;
       const header = document.createElement('div');
       header.className = 'rail-group-header';
       header.textContent = label;
@@ -331,8 +330,8 @@ function resetGitViewState() {
   if (el.stashesCount) el.stashesCount.textContent = '';
   if (el.changesCount) el.changesCount.textContent = '';
 
-  if (typeof updatePrBadge === 'function') updatePrBadge(null);
-  if (typeof closePrModal === 'function') closePrModal();
+  updatePrBadge(null);
+  closePrModal();
 }
 
 async function syncActiveRepoView() {

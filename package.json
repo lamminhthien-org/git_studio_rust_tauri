@@ -17,9 +17,17 @@
     "build:linux:arm64": "node scripts/tauri-build.mjs --target aarch64-unknown-linux-gnu",
     "build:windows": "npm run build:windows:x86 && npm run build:windows:arm64",
     "build:windows:x86": "node scripts/tauri-build.mjs --target x86_64-pc-windows-msvc",
-    "build:windows:arm64": "node scripts/tauri-build.mjs --target aarch64-pc-windows-msvc"
+    "build:windows:arm64": "node scripts/tauri-build.mjs --target aarch64-pc-windows-msvc",
+    "test:fe": "vitest run",
+    "test:fe:cov": "vitest run --coverage",
+    "test:be": "cd src-tauri && cargo test",
+    "test:be:cov": "cd src-tauri && cargo llvm-cov --summary-only --ignore-filename-regex '(main|menu|updater)\\.rs' --fail-under-lines 100",
+    "test": "npm run test:fe && npm run test:be"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.2.0"
+    "@tauri-apps/cli": "^2.2.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
   }
 }

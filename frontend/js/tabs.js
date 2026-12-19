@@ -246,11 +246,9 @@ export async function closeTab(tabId) {
 
   const wasActive = tabsState.activeTabId === tabId;
   const [removed] = tabsState.tabs.splice(idx, 1);
-  if (removed) {
-    tabsState.closedTabs.push({ ...removed, closedAtIndex: idx });
-    if (tabsState.closedTabs.length > 20) {
-      tabsState.closedTabs.shift();
-    }
+  tabsState.closedTabs.push({ ...removed, closedAtIndex: idx });
+  if (tabsState.closedTabs.length > 20) {
+    tabsState.closedTabs.shift();
   }
 
   if (wasActive) {

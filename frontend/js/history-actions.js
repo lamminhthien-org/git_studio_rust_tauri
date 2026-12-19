@@ -18,7 +18,7 @@ function closeHistoryActionModal() {
   el.histActionConfirmBtn.className = 'ghd-btn ghd-btn-primary';
 }
 
-function openHistoryActionModal({ type, title, commits, fieldsHtml, confirmLabel, confirmDanger = false, onMount, onConfirm }) {
+function openHistoryActionModal({ type, title, commits, fieldsHtml, confirmLabel, onMount, onConfirm }) {
   gitState.historyActionModal = { open: true, type, commits, onConfirm };
   el.histActionTitle.textContent = title;
   el.histActionCommitPreview.innerHTML = commits
@@ -33,9 +33,9 @@ function openHistoryActionModal({ type, title, commits, fieldsHtml, confirmLabel
   el.histActionFields.innerHTML = fieldsHtml;
   el.histActionConfirmBtn.textContent = confirmLabel;
   el.histActionConfirmBtn.disabled = false;
-  el.histActionConfirmBtn.className = 'ghd-btn ' + (confirmDanger ? 'ghd-btn-danger' : 'ghd-btn-primary');
+  el.histActionConfirmBtn.className = 'ghd-btn ghd-btn-primary';
   el.histActionModal.classList.add('open');
-  if (onMount) onMount();
+  onMount();
 }
 
 function openCreateBranchFromCommitModal(commit) {
@@ -56,7 +56,7 @@ function openCreateBranchFromCommitModal(commit) {
       '</label>',
     onMount: () => {
       const inp = document.getElementById('histBranchNameInput');
-      if (inp) setTimeout(() => inp.focus(), 20);
+      setTimeout(() => inp.focus(), 20);
     },
     onConfirm: async () => {
       const name = (document.getElementById('histBranchNameInput').value || '').trim();
@@ -96,7 +96,7 @@ function openCreateTagModal(commit) {
       '</div>',
     onMount: () => {
       const inp = document.getElementById('histTagNameInput');
-      if (inp) setTimeout(() => inp.focus(), 20);
+      setTimeout(() => inp.focus(), 20);
     },
     onConfirm: async () => {
       const name = (document.getElementById('histTagNameInput').value || '').trim();
@@ -157,11 +157,9 @@ async function openAmendCommitModal(commit) {
     onMount: () => {
       const sumEl = document.getElementById('histAmendSummaryInput');
       const descEl = document.getElementById('histAmendDescInput');
-      if (sumEl) {
-        sumEl.value = subject;
-        setTimeout(() => { sumEl.focus(); sumEl.select(); }, 20);
-      }
-      if (descEl) descEl.value = body;
+      sumEl.value = subject;
+      setTimeout(() => { sumEl.focus(); sumEl.select(); }, 20);
+      descEl.value = body;
     },
     onConfirm: async () => {
       const message = (document.getElementById('histAmendSummaryInput').value || '').trim();
@@ -213,11 +211,9 @@ function openSquashSelectedModal(commitsChrono) {
     onMount: () => {
       const sumEl = document.getElementById('histSquashSummaryInput');
       const descEl = document.getElementById('histSquashDescInput');
-      if (sumEl) {
-        sumEl.value = defaultSummary;
-        setTimeout(() => { sumEl.focus(); sumEl.select(); }, 20);
-      }
-      if (descEl) descEl.value = defaultDesc;
+      sumEl.value = defaultSummary;
+      setTimeout(() => { sumEl.focus(); sumEl.select(); }, 20);
+      descEl.value = defaultDesc;
     },
     onConfirm: async () => {
       const message = (document.getElementById('histSquashSummaryInput').value || '').trim();

@@ -19,14 +19,6 @@ function clickIfPresent(selector) {
   return false;
 }
 
-function toggleElementDisplay(selector) {
-  const node = document.querySelector(selector);
-  if (!node) return false;
-  const isHidden = getComputedStyle(node).display === 'none';
-  node.style.display = isHidden ? '' : 'none';
-  return true;
-}
-
 function focusIfPresent(selector) {
   const node = document.querySelector(selector);
   if (node) {

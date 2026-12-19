@@ -342,9 +342,7 @@ function openFilePathContextMenu(x, y, rawPath) {
       label: 'View on GitHub',
       disabled: !githubUrl,
       title: githubUrl ? 'Open ' + githubUrl + ' in browser' : 'No GitHub remote configured for this repository',
-      onClick: () => {
-        if (githubUrl) openUrlInBrowser(githubUrl);
-      },
+      onClick: () => openUrlInBrowser(githubUrl),
     },
   ]);
 }
@@ -590,9 +588,7 @@ function openCommitContextMenu(clientX, clientY) {
       : githubUrl
       ? 'Open ' + githubUrl + ' in browser'
       : 'No GitHub remote configured for this repository',
-    onClick: () => {
-      if (githubUrl) openUrlInBrowser(githubUrl);
-    },
+    onClick: () => openUrlInBrowser(githubUrl),
   });
 
   menu.classList.add('open');

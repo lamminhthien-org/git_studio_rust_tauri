@@ -88,7 +88,6 @@ function prStopPolling() {
 
 function schedulePrChecksPoll(seq) {
   prStopPolling();
-  if (seq !== prDetailSeq || !isPrViewOpen() || !prState.detail) return;
   if (document.hidden) {
     prChecksPendingVisible = true;
     return;
@@ -377,7 +376,7 @@ async function refreshPrChecks(seq = prDetailSeq) {
 }
 
 function isSafeHttpUrl(url) {
-  return /^https?:\/\/[^\s<>"']+$/i.test(url || '');
+  return /^https?:\/\/[^\s<>"']+$/i.test(url);
 }
 
 function renderMdInline(raw) {
@@ -593,7 +592,7 @@ function prChecksCounts(checks) {
 }
 
 function prDonutStyle(checks) {
-  const total = checks.items.length || 1;
+  const total = checks.items.length;
   const colors = [['success', '#3fb950'], ['skipped', '#6e7681'], ['pending', '#d29922'], ['failure', '#f85149']];
   let acc = 0;
   const stops = [];
@@ -991,8 +990,7 @@ function clearPrFindMarks() {
   const parents = new Set();
   marks.forEach((m) => {
     const parent = m.parentNode;
-    if (!parent) return;
-    parent.replaceChild(document.createTextNode(m.textContent || ''), m);
+    parent.replaceChild(document.createTextNode(m.textContent), m);
     parents.add(parent);
   });
   parents.forEach((p) => p.normalize());
@@ -1001,7 +999,6 @@ function clearPrFindMarks() {
 }
 
 function updatePrFindCount() {
-  if (!prFindState.count) return;
   const total = prFindState.matches.length;
   if (!prFindState.query) {
     prFindState.count.textContent = '';
@@ -1024,10 +1021,8 @@ function focusPrFindMatch(index, scroll = true) {
   }
   prFindState.index = ((index % total) + total) % total;
   const active = prFindState.matches[prFindState.index];
-  if (active) {
-    active.classList.add('active');
-    if (scroll) active.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
+  active.classList.add('active');
+  if (scroll) active.scrollIntoView({ block: 'center', behavior: 'smooth' });
   updatePrFindCount();
 }
 
@@ -1044,7 +1039,6 @@ function applyPrFind(query, { preserveIndex = false, scroll = true } = {}) {
     acceptNode(node) {
       if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
       const p = node.parentElement;
-      if (!p) return NodeFilter.FILTER_REJECT;
       const tag = p.tagName;
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'MARK') {
         return NodeFilter.FILTER_REJECT;
@@ -1062,7 +1056,6 @@ function applyPrFind(query, { preserveIndex = false, scroll = true } = {}) {
     const lower = text.toLowerCase();
     let start = 0;
     let idx = lower.indexOf(needle, start);
-    if (idx === -1) continue;
     const frag = document.createDocumentFragment();
     while (idx !== -1) {
       if (idx > start) frag.appendChild(document.createTextNode(text.slice(start, idx)));
@@ -1148,7 +1141,7 @@ function openPrFindBar() {
 function closePrFindBar() {
   if (!prFindState.open) return false;
   prFindState.open = false;
-  if (prFindState.bar) prFindState.bar.classList.remove('open');
+  prFindState.bar.classList.remove('open');
   clearPrFindMarks();
   updatePrFindCount();
   return true;

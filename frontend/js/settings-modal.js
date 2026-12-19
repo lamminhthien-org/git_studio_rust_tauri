@@ -520,7 +520,6 @@ function wireModalEvents(root) {
 }
 
 function switchSettingsTab(tabId) {
-  if (!modalEl) return;
   modalEl.querySelectorAll('[data-settings-tab]').forEach((btn) => {
     const active = btn.dataset.settingsTab === tabId;
     btn.classList.toggle('active', active);

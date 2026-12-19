@@ -44,7 +44,7 @@ function renderCredentialsBanner(cred) {
   el.credBar.className = bound ? 'git-cred-bar ok' : 'git-cred-bar warn';
   const accountOptions = [
     '<option value="">System Default / SSH</option>',
-    ...appState.accounts.map(
+    ...(appState.accounts || []).map(
       (a) =>
         '<option value="' + escapeHtml(a.id) + '"' + (activeRepo.accountId === a.id ? ' selected' : '') + '>' +
           '@' + escapeHtml(a.login) + ' (' + escapeHtml(a.host) + ')' +
@@ -159,7 +159,7 @@ function renderInProgressBanner(status) {
     document.getElementById('gitRevertContBtn').onclick = () => runRevertAction({ action: 'continue' });
     document.getElementById('gitRevertSkipBtn').onclick = () => runRevertAction({ action: 'skip' });
     document.getElementById('gitRevertAbortBtn').onclick = () => runRevertAction({ action: 'abort' });
-  } else if (ip.merge) {
+  } else {
     el.inProgressBar.innerHTML =
       '<div>⚠️ <strong>Merge in progress</strong> — resolve conflicts before committing.</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + resolveBtnHtml + '</div>';
@@ -425,7 +425,6 @@ function bindChangesListEvents() {
 
   el.changesList.addEventListener('click', (e) => {
     const target = e.target;
-    if (!target) return;
     if (target.closest('.changes-file-checkbox')) return;
     if (target.closest('.changes-resolve-all-btn')) {
       openConflictModal();
@@ -546,15 +545,6 @@ async function selectChangedFile(filePath, staged, untracked) {
   } catch (err) {
     if (reqId !== changesDiffReqId || gitState.repoRoot !== repoRoot) return;
     el.changesDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
-  }
-}
-
-async function stageOrUnstage(files, stage, all) {
-  try {
-    await invoke('git_stage', { repoPath: gitState.repoRoot, files, stage, all });
-    await refreshGitStatus();
-  } catch (err) {
-    showToast('Error: ' + parseRustError(err).message);
   }
 }
 

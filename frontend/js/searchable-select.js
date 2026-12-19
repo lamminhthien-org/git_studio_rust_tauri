@@ -95,7 +95,7 @@ function openFor(selectEl, btn) {
     }
     if (active >= 0 && visible[active]) {
       visible[active].row.classList.add('active');
-      if (scroll) visible[active].row.scrollIntoView({ block: 'nearest' });
+      visible[active].row.scrollIntoView({ block: 'nearest' });
     }
     prevActive = active;
   };

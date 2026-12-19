@@ -363,7 +363,7 @@ el.branchSelect.oncontextmenu = (e) => {
     {
       label: 'Delete...',
       danger: true,
-      disabled: !isLocal || (data.local || []).length <= 1,
+      disabled: !isLocal || data.local.length <= 1,
       title: isLocal ? 'Delete this branch locally (remote is untouched)' : 'Only local branches can be deleted',
       onClick: () => openDeleteBranchModal(name),
     },
@@ -429,9 +429,8 @@ function closeRenameBranchModal() {
 
 let renameBranchTarget = '';
 
-function openRenameBranchModal(targetName) {
-  const activeBranch = (gitState.branches && gitState.branches.current) || '';
-  const currentBranch = typeof targetName === 'string' && targetName ? targetName : activeBranch;
+function openRenameBranchModal() {
+  const currentBranch = (gitState.branches && gitState.branches.current) || '';
   renameBranchTarget = currentBranch;
   if (!currentBranch) {
     showToast('No active branch selected to rename');
@@ -632,14 +631,13 @@ function getCoAuthorSuggestions(query) {
 }
 
 function addCoAuthorToken(author) {
-  if (!coAuthorsInput) return;
   const trailer = `${author.name} <${author.email}>`;
   const existing = coAuthorsInput.value.split(',').map((s) => s.trim()).filter(Boolean);
   if (!existing.includes(trailer)) {
     existing.push(trailer);
     coAuthorsInput.value = existing.join(', ');
   }
-  if (coAuthorsPopover) coAuthorsPopover.style.display = 'none';
+  coAuthorsPopover.style.display = 'none';
 }
 
 function renderCoAuthorsPopover() {
@@ -1141,7 +1139,6 @@ el.themeModal.onclick = (e) => { if (e.target === el.themeModal) closeThemeModal
 const GIT_TABS_ORDER = ['changes', 'history', 'stashes', 'worktrees', 'search'];
 
 function isEditableElement(target) {
-  if (!target) return false;
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
 }

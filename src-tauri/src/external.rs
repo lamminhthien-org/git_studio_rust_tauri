@@ -1,6 +1,31 @@
+use std::path::Path;
 use std::process::{Command, Stdio};
 
+#[cfg(test)]
+type SpawnHook = Box<dyn FnMut(Command) -> Result<(), String>>;
+
+#[cfg(test)]
+thread_local! {
+    static SPAWN_HOOK: std::cell::RefCell<Option<SpawnHook>> = std::cell::RefCell::new(None);
+}
+
 pub fn spawn_and_reap(mut cmd: std::process::Command) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let mut cmd_opt = Some(cmd);
+        let hooked = SPAWN_HOOK.with(|hook| {
+            if let Some(f) = hook.borrow_mut().as_mut() {
+                Some(f(cmd_opt.take().unwrap()))
+            } else {
+                None
+            }
+        });
+        if let Some(res) = hooked {
+            return res;
+        }
+        cmd = cmd_opt.unwrap();
+    }
+
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -70,7 +95,15 @@ pub fn open_in_github_path(repo_path: &str, subpath: &str) -> Result<(), String>
 }
 
 fn open_in_github_subpath(repo_path: &str, subpath: Option<&str>) -> Result<(), String> {
-    let out = Command::new("git")
+    open_in_github_subpath_with_git("git", repo_path, subpath)
+}
+
+fn open_in_github_subpath_with_git(
+    git_bin: &str,
+    repo_path: &str,
+    subpath: Option<&str>,
+) -> Result<(), String> {
+    let out = Command::new(git_bin)
         .args(["-C", repo_path, "remote", "-v"])
         .output()
         .map_err(|e| format!("Failed to run git: {e}"))?;
@@ -138,6 +171,14 @@ pub fn open_in_external_editor(
     open_in_vscode(path)
 }
 
+fn open_log_dir_in_finder(log_dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(log_dir)
+        .map_err(|e| format!("Failed to create log directory: {e}"))?;
+    let mut cmd = Command::new("open");
+    cmd.arg(log_dir);
+    spawn_and_reap(cmd).map_err(|e| format!("Failed to open logs in Finder: {e}"))
+}
+
 pub fn show_logs_in_finder<R: tauri::Runtime>(
     app_handle: &tauri::AppHandle<R>,
 ) -> Result<(), String> {
@@ -146,9 +187,291 @@ pub fn show_logs_in_finder<R: tauri::Runtime>(
         .path()
         .app_log_dir()
         .map_err(|e| format!("Failed to resolve log directory: {e}"))?;
-    std::fs::create_dir_all(&log_dir)
-        .map_err(|e| format!("Failed to create log directory: {e}"))?;
-    let mut cmd = Command::new("open");
-    cmd.arg(&log_dir);
-    spawn_and_reap(cmd).map_err(|e| format!("Failed to open logs in Finder: {e}"))
+    open_log_dir_in_finder(&log_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct HookGuard;
+    impl Drop for HookGuard {
+        fn drop(&mut self) {
+            SPAWN_HOOK.with(|h| {
+                *h.borrow_mut() = None;
+            });
+        }
+    }
+
+    fn with_spawn_hook<F>(f: F) -> HookGuard
+    where
+        F: FnMut(Command) -> Result<(), String> + 'static,
+    {
+        SPAWN_HOOK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(f));
+        });
+        HookGuard
+    }
+
+    fn cmd_parts(cmd: &Command) -> (String, Vec<String>) {
+        let prog = cmd.get_program().to_string_lossy().into_owned();
+        let args = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        (prog, args)
+    }
+
+    #[test]
+    fn spawn_and_reap_works_outside_and_inside_tokio_and_errors_on_missing_bin() {
+        spawn_and_reap(Command::new("true")).expect("spawn outside tokio should succeed");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            spawn_and_reap(Command::new("true")).expect("spawn inside tokio should succeed");
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        });
+
+        let err = spawn_and_reap(Command::new("/nonexistent/binary/git_studio_test"))
+            .expect_err("missing binary should fail");
+        assert!(!err.is_empty());
+    }
+
+    #[test]
+    fn open_in_editor_cli_success_fallback_and_failure() {
+        let recorded: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                rec.borrow_mut().push(cmd_parts(&cmd));
+                Ok(())
+            });
+            open_in_editor("/repo", Some("code"), "Visual Studio Code").unwrap();
+        }
+        assert_eq!(
+            recorded.borrow().as_slice(),
+            &[("code".to_string(), vec!["/repo".to_string()])]
+        );
+
+        // CLI fails, falls back to `open -a`
+        recorded.borrow_mut().clear();
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                let parts = cmd_parts(&cmd);
+                let is_cli = parts.0 == "code";
+                rec.borrow_mut().push(parts);
+                if is_cli {
+                    Err("cli missing".into())
+                } else {
+                    Ok(())
+                }
+            });
+            open_in_editor("/repo", Some("code"), "Visual Studio Code").unwrap();
+        }
+        assert_eq!(recorded.borrow().len(), 2);
+        assert_eq!(recorded.borrow()[1].0, "open");
+        assert_eq!(
+            recorded.borrow()[1].1,
+            vec!["-a", "Visual Studio Code", "/repo"]
+        );
+
+        // No CLI, `open -a` fails
+        {
+            let _g = with_spawn_hook(|_| Err("boom".into()));
+            let err = open_in_editor("/repo", None, "MyEditor").unwrap_err();
+            assert!(err.contains("Failed to open MyEditor: boom"));
+        }
+    }
+
+    #[test]
+    fn open_in_wrappers_construct_expected_commands_and_propagate_errors() {
+        let recorded: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                rec.borrow_mut().push(cmd_parts(&cmd));
+                Ok(())
+            });
+            open_in_vscode("/r").unwrap();
+            open_in_vsrustium("/r").unwrap();
+            open_in_ghostty("/r").unwrap();
+            open_in_terminal("/r").unwrap();
+            open_in_finder("/r").unwrap();
+            reveal_in_finder("/r/file.rs").unwrap();
+            open_with_default_program("/r/file.rs").unwrap();
+        }
+
+        let cmds = recorded.borrow();
+        assert_eq!(cmds[0], ("code".into(), vec!["/r".into()]));
+        assert_eq!(cmds[1], ("vsrustium".into(), vec!["/r".into()]));
+        assert_eq!(cmds[2], ("open".into(), vec!["-a".into(), "Ghostty".into(), "/r".into()]));
+        assert_eq!(cmds[3], ("open".into(), vec!["-a".into(), "Terminal".into(), "/r".into()]));
+        assert_eq!(cmds[4], ("open".into(), vec!["/r".into()]));
+        assert_eq!(cmds[5], ("open".into(), vec!["-R".into(), "/r/file.rs".into()]));
+        assert_eq!(cmds[6], ("open".into(), vec!["/r/file.rs".into()]));
+
+        // Error branches
+        {
+            let _g = with_spawn_hook(|_| Err("fail".into()));
+            assert!(open_in_ghostty("/r").unwrap_err().contains("Ghostty"));
+            assert!(open_in_terminal("/r").unwrap_err().contains("Terminal"));
+            assert!(open_in_finder("/r").unwrap_err().contains("Finder"));
+            assert!(reveal_in_finder("/r").unwrap_err().contains("reveal in Finder"));
+            assert!(open_with_default_program("/r")
+                .unwrap_err()
+                .contains("default program"));
+        }
+    }
+
+    #[test]
+    fn open_in_external_editor_handles_app_binary_args_and_fallback() {
+        let recorded: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                rec.borrow_mut().push(cmd_parts(&cmd));
+                Ok(())
+            });
+            open_in_external_editor("/p", Some("  /Applications/Zed.app  "), Some("--new -w"))
+                .unwrap();
+            open_in_external_editor("/p", Some("/usr/local/bin/nvim"), None).unwrap();
+            open_in_external_editor("/p", Some("   "), None).unwrap();
+            open_in_external_editor("/p", None, None).unwrap();
+        }
+
+        let cmds = recorded.borrow();
+        assert_eq!(
+            cmds[0],
+            (
+                "open".into(),
+                vec![
+                    "-a".into(),
+                    "/Applications/Zed.app".into(),
+                    "--new".into(),
+                    "-w".into(),
+                    "/p".into()
+                ]
+            )
+        );
+        assert_eq!(cmds[1], ("/usr/local/bin/nvim".into(), vec!["/p".into()]));
+        assert_eq!(cmds[2], ("code".into(), vec!["/p".into()]));
+        assert_eq!(cmds[3], ("code".into(), vec!["/p".into()]));
+
+        {
+            let _g = with_spawn_hook(|_| Err("no exec".into()));
+            let err = open_in_external_editor("/p", Some("my-ed"), None).unwrap_err();
+            assert!(err.contains("Failed to open external editor (my-ed): no exec"));
+        }
+    }
+
+    #[test]
+    fn open_in_github_resolves_remotes_subpaths_and_errors() {
+        let dir = std::env::temp_dir().join(format!("git-studio-ext-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let repo = dir.to_string_lossy().to_string();
+
+        // Init empty git repo (no remotes)
+        let status = Command::new("git").args(["init", &repo]).status().unwrap();
+        assert!(status.success());
+
+        let err = open_in_github(&repo).unwrap_err();
+        assert!(err.contains("No GitHub remote found"));
+
+        // Non-GitHub / unparseable remote falls through to Err
+        Command::new("git")
+            .args(["-C", &repo, "remote", "add", "local", "/tmp/bare.git"])
+            .status()
+            .unwrap();
+        let err = open_in_github(&repo).unwrap_err();
+        assert!(err.contains("No GitHub remote found"));
+
+        // Add upstream and origin remotes to test sorting origin first
+        Command::new("git")
+            .args(["-C", &repo, "remote", "add", "upstream", "https://github.com/up/repo.git"])
+            .status()
+            .unwrap();
+        Command::new("git")
+            .args(["-C", &repo, "remote", "add", "origin", "https://github.com/org/proj.git"])
+            .status()
+            .unwrap();
+
+        let recorded: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                rec.borrow_mut().push(cmd_parts(&cmd));
+                Ok(())
+            });
+            open_in_github(&repo).unwrap();
+            open_in_github_path(&repo, "pulls").unwrap();
+        }
+        assert_eq!(
+            recorded.borrow()[0],
+            ("open".into(), vec!["https://github.com/org/proj".into()])
+        );
+        assert_eq!(
+            recorded.borrow()[1],
+            ("open".into(), vec!["https://github.com/org/proj/pulls".into()])
+        );
+
+        // Browser spawn error
+        {
+            let _g = with_spawn_hook(|_| Err("browser fail".into()));
+            let err = open_in_github(&repo).unwrap_err();
+            assert!(err.contains("Failed to open browser: browser fail"));
+        }
+
+        // Missing git binary error
+        let err = open_in_github_subpath_with_git("/nonexistent/git", &repo, None).unwrap_err();
+        assert!(err.contains("Failed to run git:"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_log_dir_in_finder_creates_dir_and_handles_errors() {
+        let dir =
+            std::env::temp_dir().join(format!("git-studio-log-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log_dir = dir.join("logs");
+
+        let recorded: Rc<RefCell<Vec<(String, Vec<String>)>>> = Rc::new(RefCell::new(Vec::new()));
+        {
+            let rec = Rc::clone(&recorded);
+            let _g = with_spawn_hook(move |cmd| {
+                rec.borrow_mut().push(cmd_parts(&cmd));
+                Ok(())
+            });
+            open_log_dir_in_finder(&log_dir).unwrap();
+        }
+        assert!(log_dir.exists());
+        assert_eq!(
+            recorded.borrow()[0],
+            ("open".into(), vec![log_dir.to_string_lossy().into_owned()])
+        );
+
+        // Spawn error
+        {
+            let _g = with_spawn_hook(|_| Err("finder err".into()));
+            let err = open_log_dir_in_finder(&log_dir).unwrap_err();
+            assert!(err.contains("Failed to open logs in Finder: finder err"));
+        }
+
+        // Create dir error (parent is a regular file)
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, "x").unwrap();
+        let bad_dir = blocker.join("sub");
+        let err = open_log_dir_in_finder(&bad_dir).unwrap_err();
+        assert!(err.contains("Failed to create log directory:"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

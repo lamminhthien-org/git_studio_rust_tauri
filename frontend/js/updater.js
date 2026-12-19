@@ -112,7 +112,7 @@ function renderModalState({ status, message, progress = null, error = null }) {
   }
 
   if (status === 'available') {
-    const info = currentUpdateInfo || {};
+    const info = currentUpdateInfo;
     const notesHtml = info.body
       ? `<div style="max-height:180px;overflow-y:auto;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle, rgba(127,127,127,0.08));white-space:pre-wrap;font-size:12px;line-height:1.45">${escapeHtml(info.body)}</div>`
       : '';
@@ -155,18 +155,16 @@ function renderModalState({ status, message, progress = null, error = null }) {
     return;
   }
 
-  if (status === 'installed') {
-    body.innerHTML = `
-      <div><strong>Update installed!</strong></div>
-      <div style="color:var(--text-muted)">Restart Git Studio to finish applying the update.</div>
-    `;
-    footer.innerHTML = `
-      <button type="button" class="git-btn git-btn-sm" id="updaterLaterBtn">Later</button>
-      <button type="button" class="git-btn git-btn-sm git-btn-primary" id="updaterRestartBtn">Restart Now</button>
-    `;
-    footer.querySelector('#updaterLaterBtn').onclick = () => modal.classList.remove('open');
-    footer.querySelector('#updaterRestartBtn').onclick = () => invoke('relaunch_app');
-  }
+  body.innerHTML = `
+    <div><strong>Update installed!</strong></div>
+    <div style="color:var(--text-muted)">Restart Git Studio to finish applying the update.</div>
+  `;
+  footer.innerHTML = `
+    <button type="button" class="git-btn git-btn-sm" id="updaterLaterBtn">Later</button>
+    <button type="button" class="git-btn git-btn-sm git-btn-primary" id="updaterRestartBtn">Restart Now</button>
+  `;
+  footer.querySelector('#updaterLaterBtn').onclick = () => modal.classList.remove('open');
+  footer.querySelector('#updaterRestartBtn').onclick = () => invoke('relaunch_app');
 }
 
 async function ensureProgressListener() {

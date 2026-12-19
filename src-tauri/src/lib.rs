@@ -32,10 +32,9 @@ fn resolve_window_theme(theme: &str) -> Option<tauri::Theme> {
     }
 }
 
-#[tauri::command]
-fn set_theme(window: tauri::Window, theme: String) -> Result<AppStateData, String> {
+fn normalize_theme(theme: &str) -> String {
     let valid = matches!(
-        theme.as_str(),
+        theme,
         "system"
             | "dark"
             | "light"
@@ -48,11 +47,16 @@ fn set_theme(window: tauri::Window, theme: String) -> Result<AppStateData, Strin
             | "tokyo-night"
             | "catppuccin-mocha"
     );
-    let normalized = if valid {
-        theme
+    if valid {
+        theme.to_string()
     } else {
         "dark".to_string()
-    };
+    }
+}
+
+#[tauri::command]
+fn set_theme(window: tauri::Window, theme: String) -> Result<AppStateData, String> {
+    let normalized = normalize_theme(&theme);
 
     let _ = window.set_theme(resolve_window_theme(&normalized));
 
@@ -105,14 +109,18 @@ async fn add_local_repository(path: String, account_id: Option<String>) -> Resul
         .map_err(|e| format!("Task error: {e}"))?
 }
 
+fn remove_repository_from_state(state: &mut AppStateData, repo_id: &str) {
+    state.repositories.retain(|r| r.id != repo_id);
+    if state.active_repo_id.as_deref() == Some(repo_id) {
+        state.active_repo_id = state.repositories.first().map(|r| r.id.clone());
+    }
+}
+
 #[tauri::command]
 async fn remove_repository(repo_id: String) -> Result<AppStateData, String> {
     tokio::task::spawn_blocking(move || {
         let mut state = load_state()?;
-        state.repositories.retain(|r| r.id != repo_id);
-        if state.active_repo_id.as_deref() == Some(&repo_id) {
-            state.active_repo_id = state.repositories.first().map(|r| r.id.clone());
-        }
+        remove_repository_from_state(&mut state, &repo_id);
         save_state(&state)?;
         Ok(state)
     })
@@ -120,21 +128,56 @@ async fn remove_repository(repo_id: String) -> Result<AppStateData, String> {
     .map_err(|e| format!("Task error: {e}"))?
 }
 
+fn set_active_repository_in_state(
+    state: &mut AppStateData,
+    repo_id: &str,
+) -> Result<(), String> {
+    if let Some(repo) = state.repositories.iter_mut().find(|r| r.id == repo_id) {
+        repo.last_opened_at = now_iso();
+        state.active_repo_id = Some(repo_id.to_string());
+        Ok(())
+    } else {
+        Err("Repository not found.".to_string())
+    }
+}
+
 #[tauri::command]
 async fn set_active_repository(repo_id: String) -> Result<AppStateData, String> {
     tokio::task::spawn_blocking(move || {
         let mut state = load_state()?;
-        if let Some(repo) = state.repositories.iter_mut().find(|r| r.id == repo_id) {
-            repo.last_opened_at = now_iso();
-            state.active_repo_id = Some(repo_id);
-            save_state(&state)?;
-            Ok(state)
-        } else {
-            Err("Repository not found.".to_string())
-        }
+        set_active_repository_in_state(&mut state, &repo_id)?;
+        save_state(&state)?;
+        Ok(state)
     })
     .await
     .map_err(|e| format!("Task error: {e}"))?
+}
+
+fn bind_repo_account_in_state(
+    state: &mut AppStateData,
+    repo_id: &str,
+    account_id: Option<String>,
+    apply_identity: bool,
+) -> Result<Option<(String, String, String)>, String> {
+    let repo_path = {
+        let repo = state
+            .repositories
+            .iter_mut()
+            .find(|r| r.id == repo_id)
+            .ok_or_else(|| "Repository not found.".to_string())?;
+        repo.account_id = account_id.clone();
+        repo.path.clone()
+    };
+
+    if apply_identity {
+        if let Some(ref aid) = account_id {
+            if let Some(acct) = state.accounts.iter().find(|a| &a.id == aid) {
+                return Ok(Some((repo_path, acct.name.clone(), acct.email.clone())));
+            }
+        }
+    }
+
+    Ok(None)
 }
 
 #[tauri::command]
@@ -145,22 +188,10 @@ async fn bind_repo_account(
 ) -> Result<AppStateData, String> {
     tokio::task::spawn_blocking(move || {
         let mut state = load_state()?;
-        let repo_path = {
-            let repo = state
-                .repositories
-                .iter_mut()
-                .find(|r| r.id == repo_id)
-                .ok_or_else(|| "Repository not found.".to_string())?;
-            repo.account_id = account_id.clone();
-            repo.path.clone()
-        };
-
-        if apply_identity {
-            if let Some(ref aid) = account_id {
-                if let Some(acct) = state.accounts.iter().find(|a| &a.id == aid) {
-                    git::set_repo_identity(Path::new(&repo_path), &acct.name, &acct.email)?;
-                }
-            }
+        if let Some((repo_path, name, email)) =
+            bind_repo_account_in_state(&mut state, &repo_id, account_id, apply_identity)?
+        {
+            git::set_repo_identity(Path::new(&repo_path), &name, &email)?;
         }
 
         save_state(&state)?;
@@ -200,6 +231,13 @@ async fn create_repository(
     .map_err(|e| format!("Create task failed: {e}"))?
 }
 
+fn validate_publish_status(status: &GitStatus) -> Result<bool, String> {
+    if status.branch.is_empty() || status.branch == "(detached)" {
+        return Err("Switch to a branch before publishing.".to_string());
+    }
+    Ok(status.oid == "(initial)")
+}
+
 #[tauri::command]
 async fn publish_repository(
     repo_path: String,
@@ -212,10 +250,8 @@ async fn publish_repository(
         let root = git::resolve_repo_root(&repo_path)?;
         git::ensure_no_origin(Path::new(&root))?;
         let status = git::get_status(Path::new(&root))?;
-        if status.branch.is_empty() || status.branch == "(detached)" {
-            return Err("Switch to a branch before publishing.".to_string());
-        }
-        Ok((root, status.oid == "(initial)"))
+        let is_initial = validate_publish_status(&status)?;
+        Ok((root, is_initial))
     })
     .await
     .map_err(|e| format!("Publish task failed: {e}"))??;
@@ -315,15 +351,19 @@ async fn pr_branch_status(repo_path: String, account_id: Option<String>, branch:
     pulls::branch_status(repo_path, account_id, branch).await
 }
 
+fn build_notification_script(title: &str, body: &str) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        "display notification \"{}\" with title \"{}\" sound name \"Glass\"",
+        esc(body),
+        esc(title)
+    )
+}
+
 /// Native macOS notification (no extra plugin required).
 #[tauri::command]
 fn notify_user(title: String, body: String) -> Result<(), String> {
-    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!(
-        "display notification \"{}\" with title \"{}\" sound name \"Glass\"",
-        esc(&body),
-        esc(&title)
-    );
+    let script = build_notification_script(&title, &body);
     let mut cmd = std::process::Command::new("osascript");
     cmd.args(["-e", &script]);
     external::spawn_and_reap(cmd).map_err(|e| format!("Failed to send notification: {e}"))
@@ -958,20 +998,23 @@ async fn git_save_repo_settings(
     .map_err(|e| format!("Task error: {e}"))?
 }
 
+fn resolve_default_clone_dir(home: Option<std::path::PathBuf>) -> String {
+    home.map(|h| {
+        let code_dir = h.join("Code");
+        if code_dir.exists() {
+            code_dir
+        } else {
+            h
+        }
+    })
+    .unwrap_or_else(|| std::path::PathBuf::from("/"))
+    .to_string_lossy()
+    .to_string()
+}
+
 #[tauri::command]
 fn get_default_clone_dir() -> String {
-    dirs::home_dir()
-        .map(|h| {
-            let code_dir = h.join("Code");
-            if code_dir.exists() {
-                code_dir
-            } else {
-                h
-            }
-        })
-        .unwrap_or_else(|| std::path::PathBuf::from("/"))
-        .to_string_lossy()
-        .to_string()
+    resolve_default_clone_dir(dirs::home_dir())
 }
 
 fn percent_encode_component(input: &str) -> String {
@@ -986,19 +1029,12 @@ fn percent_encode_component(input: &str) -> String {
         .collect()
 }
 
-#[tauri::command]
-async fn open_pr_window(
-    app: tauri::AppHandle,
-    repo_path: String,
+fn build_pr_window_spec(
+    repo_path: &str,
     repo_name: Option<String>,
     pr_number: Option<u64>,
-) -> Result<(), String> {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let label = format!("pr-{}", ts);
-    let encoded_repo = percent_encode_component(&repo_path);
+) -> (String, String) {
+    let encoded_repo = percent_encode_component(repo_path);
     let mut query = format!("index.html?window=pr&repoPath={}", encoded_repo);
     let subject = match pr_number {
         Some(num) => {
@@ -1011,6 +1047,22 @@ async fn open_pr_window(
         .filter(|s| !s.trim().is_empty())
         .map(|s| format!("{} — {}", s, subject))
         .unwrap_or(subject);
+    (query, title)
+}
+
+#[tauri::command]
+async fn open_pr_window(
+    app: tauri::AppHandle,
+    repo_path: String,
+    repo_name: Option<String>,
+    pr_number: Option<u64>,
+) -> Result<(), String> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let label = format!("pr-{}", ts);
+    let (query, title) = build_pr_window_spec(&repo_path, repo_name, pr_number);
 
     tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(query.into()))
         .title(title)
@@ -1020,6 +1072,16 @@ async fn open_pr_window(
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn build_repo_window_spec(repo_id: &str, repo_name: Option<String>) -> (String, String) {
+    let encoded_repo_id = percent_encode_component(repo_id);
+    let query = format!("index.html?window=repo&repoId={}", encoded_repo_id);
+    let title = repo_name
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| format!("{} — Git Studio", s))
+        .unwrap_or_else(|| "Git Studio".to_string());
+    (query, title)
 }
 
 #[tauri::command]
@@ -1033,12 +1095,7 @@ async fn open_repo_window(
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let label = format!("repo-{}", ts);
-    let encoded_repo_id = percent_encode_component(&repo_id);
-    let query = format!("index.html?window=repo&repoId={}", encoded_repo_id);
-    let title = repo_name
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| format!("{} — Git Studio", s))
-        .unwrap_or_else(|| "Git Studio".to_string());
+    let (query, title) = build_repo_window_spec(&repo_id, repo_name);
 
     tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(query.into()))
         .title(title)
@@ -1186,4 +1243,329 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Git Studio");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_repo(id: &str, path: &str) -> SavedRepo {
+        SavedRepo {
+            id: id.to_string(),
+            name: format!("repo-{id}"),
+            path: path.to_string(),
+            account_id: None,
+            last_opened_at: "2025-01-01T00:00:00Z".to_string(),
+        }
+    }
+
+    fn sample_account(id: &str, name: &str, email: &str) -> GitHubAccount {
+        GitHubAccount {
+            id: id.to_string(),
+            login: id.to_string(),
+            name: name.to_string(),
+            email: email.to_string(),
+            avatar_url: String::new(),
+            host: "github.com".to_string(),
+            auth_method: "pat".to_string(),
+            created_at: "2025-01-01T00:00:00Z".to_string(),
+        }
+    }
+
+    fn sample_status(branch: &str, oid: &str) -> GitStatus {
+        GitStatus {
+            repo_root: "/tmp/repo".to_string(),
+            oid: oid.to_string(),
+            branch: branch.to_string(),
+            upstream: String::new(),
+            ahead: 0,
+            behind: 0,
+            staged: vec![],
+            unstaged: vec![],
+            conflicts: vec![],
+            in_progress: git::InProgressOps {
+                merge: false,
+                rebase: false,
+                cherry_pick: false,
+                revert: false,
+            },
+        }
+    }
+
+    #[test]
+    fn resolve_window_theme_maps_light_dark_and_system() {
+        for light in ["light", "light-high-contrast", "light-colorblind"] {
+            assert_eq!(resolve_window_theme(light), Some(tauri::Theme::Light));
+        }
+        for dark in [
+            "dark",
+            "dark-dimmed",
+            "dark-high-contrast",
+            "dark-colorblind",
+            "dracula",
+            "tokyo-night",
+            "catppuccin-mocha",
+        ] {
+            assert_eq!(resolve_window_theme(dark), Some(tauri::Theme::Dark));
+        }
+        assert_eq!(resolve_window_theme("system"), None);
+        assert_eq!(resolve_window_theme("unknown"), None);
+        assert_eq!(resolve_window_theme(""), None);
+    }
+
+    #[test]
+    fn normalize_theme_accepts_known_and_defaults_unknown_to_dark() {
+        let valid = [
+            "system",
+            "dark",
+            "light",
+            "dark-dimmed",
+            "dark-high-contrast",
+            "light-high-contrast",
+            "dark-colorblind",
+            "light-colorblind",
+            "dracula",
+            "tokyo-night",
+            "catppuccin-mocha",
+        ];
+        for theme in valid {
+            assert_eq!(normalize_theme(theme), theme);
+        }
+        assert_eq!(normalize_theme("solarized"), "dark");
+        assert_eq!(normalize_theme(""), "dark");
+    }
+
+    #[test]
+    fn normalize_zoom_clamps_rounds_and_handles_non_finite() {
+        assert_eq!(normalize_zoom(f64::NAN), 1.0);
+        assert_eq!(normalize_zoom(f64::INFINITY), 1.0);
+        assert_eq!(normalize_zoom(f64::NEG_INFINITY), 1.0);
+        assert_eq!(normalize_zoom(0.1), 0.5);
+        assert_eq!(normalize_zoom(0.5), 0.5);
+        assert_eq!(normalize_zoom(3.5), 2.5);
+        assert_eq!(normalize_zoom(2.5), 2.5);
+        assert_eq!(normalize_zoom(1.0), 1.0);
+        assert_eq!(normalize_zoom(1.234), 1.23);
+        assert_eq!(normalize_zoom(1.236), 1.24);
+    }
+
+    #[test]
+    fn remove_repository_from_state_updates_active_repo() {
+        let mut state = AppStateData {
+            repositories: vec![sample_repo("r1", "/tmp/r1"), sample_repo("r2", "/tmp/r2")],
+            active_repo_id: Some("r1".to_string()),
+            ..Default::default()
+        };
+
+        // Removing non-existent repo leaves state untouched
+        remove_repository_from_state(&mut state, "missing");
+        assert_eq!(state.repositories.len(), 2);
+        assert_eq!(state.active_repo_id.as_deref(), Some("r1"));
+
+        // Removing active repo falls back to first remaining
+        remove_repository_from_state(&mut state, "r1");
+        assert_eq!(state.repositories.len(), 1);
+        assert_eq!(state.active_repo_id.as_deref(), Some("r2"));
+
+        // Removing last active repo clears active_repo_id
+        remove_repository_from_state(&mut state, "r2");
+        assert!(state.repositories.is_empty());
+        assert_eq!(state.active_repo_id, None);
+    }
+
+    #[test]
+    fn remove_repository_from_state_preserves_other_active_repo() {
+        let mut state = AppStateData {
+            repositories: vec![sample_repo("r1", "/tmp/r1"), sample_repo("r2", "/tmp/r2")],
+            active_repo_id: Some("r1".to_string()),
+            ..Default::default()
+        };
+
+        remove_repository_from_state(&mut state, "r2");
+        assert_eq!(state.repositories.len(), 1);
+        assert_eq!(state.active_repo_id.as_deref(), Some("r1"));
+    }
+
+    #[test]
+    fn set_active_repository_in_state_updates_or_errors() {
+        let mut state = AppStateData {
+            repositories: vec![sample_repo("r1", "/tmp/r1")],
+            ..Default::default()
+        };
+
+        let err = set_active_repository_in_state(&mut state, "missing").unwrap_err();
+        assert_eq!(err, "Repository not found.");
+        assert_eq!(state.active_repo_id, None);
+
+        set_active_repository_in_state(&mut state, "r1").unwrap();
+        assert_eq!(state.active_repo_id.as_deref(), Some("r1"));
+        assert_ne!(state.repositories[0].last_opened_at, "2025-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn bind_repo_account_in_state_covers_all_branches() {
+        let mut state = AppStateData {
+            repositories: vec![sample_repo("r1", "/tmp/r1")],
+            accounts: vec![sample_account("a1", "Alice", "alice@example.com")],
+            ..Default::default()
+        };
+
+        // Missing repo
+        let err = bind_repo_account_in_state(&mut state, "missing", Some("a1".into()), true)
+            .unwrap_err();
+        assert_eq!(err, "Repository not found.");
+
+        // apply_identity = false
+        let identity =
+            bind_repo_account_in_state(&mut state, "r1", Some("a1".into()), false).unwrap();
+        assert_eq!(identity, None);
+        assert_eq!(state.repositories[0].account_id.as_deref(), Some("a1"));
+
+        // apply_identity = true, account_id = None
+        let identity = bind_repo_account_in_state(&mut state, "r1", None, true).unwrap();
+        assert_eq!(identity, None);
+        assert_eq!(state.repositories[0].account_id, None);
+
+        // apply_identity = true, unknown account
+        let identity =
+            bind_repo_account_in_state(&mut state, "r1", Some("unknown".into()), true).unwrap();
+        assert_eq!(identity, None);
+        assert_eq!(state.repositories[0].account_id.as_deref(), Some("unknown"));
+
+        // apply_identity = true, known account
+        let identity =
+            bind_repo_account_in_state(&mut state, "r1", Some("a1".into()), true).unwrap();
+        assert_eq!(
+            identity,
+            Some((
+                "/tmp/r1".to_string(),
+                "Alice".to_string(),
+                "alice@example.com".to_string()
+            ))
+        );
+        assert_eq!(state.repositories[0].account_id.as_deref(), Some("a1"));
+    }
+
+    #[test]
+    fn validate_publish_status_checks_branch_and_initial_oid() {
+        let err = validate_publish_status(&sample_status("", "abc123")).unwrap_err();
+        assert_eq!(err, "Switch to a branch before publishing.");
+
+        let err = validate_publish_status(&sample_status("(detached)", "abc123")).unwrap_err();
+        assert_eq!(err, "Switch to a branch before publishing.");
+
+        assert!(validate_publish_status(&sample_status("main", "(initial)")).unwrap());
+        assert!(!validate_publish_status(&sample_status("main", "abc123")).unwrap());
+    }
+
+    #[test]
+    fn build_notification_script_escapes_quotes_and_backslashes() {
+        let plain = build_notification_script("Git Studio", "Push succeeded");
+        assert_eq!(
+            plain,
+            "display notification \"Push succeeded\" with title \"Git Studio\" sound name \"Glass\""
+        );
+
+        let escaped = build_notification_script("He said \"hi\"", "path\\to\\\"file\"");
+        assert_eq!(
+            escaped,
+            "display notification \"path\\\\to\\\\\\\"file\\\"\" with title \"He said \\\"hi\\\"\" sound name \"Glass\""
+        );
+    }
+
+    #[test]
+    fn resolve_default_clone_dir_prefers_code_subdir_and_falls_back() {
+        assert_eq!(resolve_default_clone_dir(None), "/");
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "git-studio-lib-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        assert_eq!(
+            resolve_default_clone_dir(Some(tmp_dir.clone())),
+            tmp_dir.to_string_lossy()
+        );
+
+        let code_dir = tmp_dir.join("Code");
+        std::fs::create_dir(&code_dir).unwrap();
+        assert_eq!(
+            resolve_default_clone_dir(Some(tmp_dir.clone())),
+            code_dir.to_string_lossy()
+        );
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        assert!(!get_default_clone_dir().is_empty());
+    }
+
+    #[test]
+    fn percent_encode_component_encodes_reserved_and_utf8_bytes() {
+        assert_eq!(percent_encode_component(""), "");
+        assert_eq!(percent_encode_component("AZaz09-_.~"), "AZaz09-_.~");
+        assert_eq!(
+            percent_encode_component("/Users/a b/c?d=1&e=100%"),
+            "%2FUsers%2Fa%20b%2Fc%3Fd%3D1%26e%3D100%25"
+        );
+        assert_eq!(percent_encode_component("é"), "%C3%A9");
+    }
+
+    #[test]
+    fn build_pr_window_spec_formats_query_and_title() {
+        let (query, title) =
+            build_pr_window_spec("/tmp/my repo", Some("my-repo".into()), Some(42));
+        assert_eq!(
+            query,
+            "index.html?window=pr&repoPath=%2Ftmp%2Fmy%20repo&prNumber=42"
+        );
+        assert_eq!(title, "my-repo — Pull Request #42");
+
+        let (query, title) = build_pr_window_spec("/tmp/repo", Some("   ".into()), None);
+        assert_eq!(query, "index.html?window=pr&repoPath=%2Ftmp%2Frepo");
+        assert_eq!(title, "Pull Requests");
+
+        let (query, title) = build_pr_window_spec("/tmp/repo", None, Some(7));
+        assert_eq!(
+            query,
+            "index.html?window=pr&repoPath=%2Ftmp%2Frepo&prNumber=7"
+        );
+        assert_eq!(title, "Pull Request #7");
+
+        let (query, title) = build_pr_window_spec("/tmp/repo", Some("app".into()), None);
+        assert_eq!(query, "index.html?window=pr&repoPath=%2Ftmp%2Frepo");
+        assert_eq!(title, "app — Pull Requests");
+    }
+
+    #[test]
+    fn build_repo_window_spec_formats_query_and_title() {
+        let (query, title) = build_repo_window_spec("repo/1", Some("My App".into()));
+        assert_eq!(query, "index.html?window=repo&repoId=repo%2F1");
+        assert_eq!(title, "My App — Git Studio");
+
+        let (query, title) = build_repo_window_spec("repo-2", Some("   ".into()));
+        assert_eq!(query, "index.html?window=repo&repoId=repo-2");
+        assert_eq!(title, "Git Studio");
+
+        let (query, title) = build_repo_window_spec("repo-3", None);
+        assert_eq!(query, "index.html?window=repo&repoId=repo-3");
+        assert_eq!(title, "Git Studio");
+    }
+
+    #[test]
+    fn status_and_creds_serializes_with_camel_case() {
+        let payload = StatusAndCreds {
+            repo_root: "/tmp/repo".to_string(),
+            status: sample_status("main", "abc123"),
+            credentials: GitCredentialsStatus {
+                user_name: "Alice".to_string(),
+                user_email: "alice@example.com".to_string(),
+                credential_helper: String::new(),
+                remotes: vec![],
+                bound_account: None,
+            },
+        };
+        let value = serde_json::to_value(&payload).unwrap();
+        assert_eq!(value["repoRoot"], "/tmp/repo");
+        assert_eq!(value["status"]["branch"], "main");
+        assert_eq!(value["credentials"]["userName"], "Alice");
+    }
 }

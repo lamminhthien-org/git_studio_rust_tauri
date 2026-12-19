@@ -268,7 +268,7 @@ async function runRefreshAllOnce({ fromWatcher = false } = {}) {
   }
   if (gen !== refreshGeneration || getActiveRepo()?.path !== active.path) return;
   if (!fromWatcher) lastRefreshCompletedAt = Date.now();
-  if (typeof pollBranchCi === 'function') pollBranchCi();
+  pollBranchCi();
 }
 
 function refreshAllGit({ fromWatcher = false } = {}) {

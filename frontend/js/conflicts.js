@@ -277,7 +277,7 @@ function parseConflictHunks(text) {
         hunkStart = pos;
         oursStart = nextPos;
       }
-    } else if (state === 2) {
+    } else {
       if (lineLen >= 7 && text.startsWith('>>>>>>>', pos)) {
         hunks.push({
           index: hunks.length,

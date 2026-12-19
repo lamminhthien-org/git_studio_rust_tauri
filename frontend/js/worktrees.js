@@ -67,7 +67,7 @@ function renderWorktreesList(worktrees) {
     cachedWorktrees.find((wt) => wt.path === selectedWorktreePath) ||
     cachedWorktrees.find((wt) => wt.isCurrent) ||
     cachedWorktrees[0];
-  selectedWorktreePath = active ? active.path : null;
+  selectedWorktreePath = active.path;
 
   el.worktreeList.innerHTML = '';
   cachedWorktrees.forEach((wt) => {

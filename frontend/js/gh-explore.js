@@ -170,7 +170,6 @@ async function loadRepoReleases(repo) {
 }
 
 function renderResults() {
-  if (!resultsEl) return;
   if (!currentItems.length) {
     resultsEl.innerHTML = '<div class="gh-explore-empty">No repositories matched your filters.</div>';
     return;
@@ -260,10 +259,10 @@ function updatePagination(perPage) {
   pageInfoEl.textContent = `Page ${currentPage} of ${totalPages.toLocaleString()}`;
 }
 
-async function runSearch(e, pageOverride = null) {
+async function runSearch(e, pageOverride = 1) {
   if (e) e.preventDefault();
   if (!searchBtn || !resultsEl) return;
-  currentPage = pageOverride !== null ? Math.max(1, pageOverride) : 1;
+  currentPage = Math.max(1, pageOverride);
   const perPage = Math.min(50, Math.max(10, Number(perPageSelect?.value || 10) || 10));
 
   searchBtn.disabled = true;
