@@ -39,6 +39,10 @@ const html = `<!doctype html>
       <h2>Backend Coverage (Rust / llvm-cov)</h2>
       <p>HTML coverage report for Rust modules in <code>src-tauri/src/</code>.</p>
     </a>
+    <a class="card" href="./demo/index.html">
+      <h2>E2E Demo Videos (Playwright)</h2>
+      <p>Automated end-to-end test walkthrough video (MP4 &amp; GIF) and individual scenario clips.</p>
+    </a>
   </div>
 </body>
 </html>

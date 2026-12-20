@@ -2,7 +2,6 @@ name: E2E Tests & Video Artifacts
 
 on:
   push:
-    branches: ["**"]
     branches-ignore:
       - e2e-assets
   pull_request:
