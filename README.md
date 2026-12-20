@@ -26,6 +26,22 @@
 
 ---
 
+## Live E2E Demo
+
+<div align="center">
+  <a href="https://raw.githubusercontent.com/lamminhthien-org/git_studio_rust_tauri/e2e-assets/e2e-demo.webm">
+    <img src="https://raw.githubusercontent.com/lamminhthien-org/git_studio_rust_tauri/e2e-assets/e2e-demo.gif" alt="Git Studio Automated E2E Demo" width="100%" />
+  </a>
+  <br />
+  <sub>
+    Automatically recorded by Playwright E2E tests and published to the permanent <code>e2e-assets</code> branch on every <code>main</code> build &middot;
+    <a href="https://raw.githubusercontent.com/lamminhthien-org/git_studio_rust_tauri/e2e-assets/e2e-demo.webm">Watch Full HD WebM Demo</a> &middot;
+    <a href="https://github.com/lamminhthien-org/git_studio_rust_tauri/tree/e2e-assets">Browse Scenario Clips</a>
+  </sub>
+</div>
+
+---
+
 ## Screenshots
 
 <table>
@@ -214,4 +230,9 @@ npm run test:be:cov
 
 # Combined coverage report
 npm run test:cov
+
+# Playwright E2E tests & demo video/GIF generation
+npm run test:e2e
+npm run test:e2e:collect-videos
+npm run test:e2e:demo
 ```

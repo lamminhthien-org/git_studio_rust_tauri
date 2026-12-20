@@ -1,0 +1,99 @@
+name: E2E Tests & Video Artifacts
+
+on:
+  push:
+    branches: ["**"]
+    branches-ignore:
+      - e2e-assets
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  e2e-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E Tests (All features except Login)
+        run: npm run test:e2e
+
+      - name: Collect WebM Videos
+        if: always()
+        run: npm run test:e2e:collect-videos
+
+      - name: Build Combined Demo WebM & GIF Preview
+        if: always()
+        run: |
+          set -e
+          ls -1 e2e-videos/*.webm | sort | sed "s/^/file '/; s/$/'/" > e2e-videos/concat.txt
+          ffmpeg -y -f concat -safe 0 -i e2e-videos/concat.txt \
+            -c:v libvpx-vp9 -crf 32 -b:v 0 \
+            e2e-videos/e2e-demo.webm
+          ffmpeg -y -i e2e-videos/e2e-demo.webm \
+            -vf "fps=8,scale=960:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse" \
+            e2e-videos/e2e-demo.gif
+          rm -f e2e-videos/concat.txt
+
+      - name: Publish Demo Videos to e2e-assets Branch
+        if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'workflow_dispatch'
+        run: |
+          set -e
+          TMP_DIR=$(mktemp -d)
+          cp e2e-videos/*.webm e2e-videos/*.gif "$TMP_DIR/"
+          cd "$TMP_DIR"
+          git init -b e2e-assets
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(e2e): update demo videos (${GITHUB_SHA::7})"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin e2e-assets
+
+      - name: Publish Step Summary
+        if: always()
+        run: |
+          {
+            echo "## E2E Test Results & WebM Videos"
+            echo ""
+            echo "### Recorded Videos (\`e2e-videos-webm\` artifact)"
+            echo ""
+            for f in e2e-videos/*.webm; do
+              [ -e "$f" ] || continue
+              size=$(du -h "$f" | cut -f1)
+              echo "- \`$(basename "$f")\` ($size)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload WebM Video Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-videos-webm
+          path: e2e-videos/*.webm
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Playwright HTML Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-playwright-report
+          path: e2e-report/
+          retention-days: 30
+          if-no-files-found: warn

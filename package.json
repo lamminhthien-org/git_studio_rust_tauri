@@ -24,9 +24,13 @@
     "test:be": "cd src-tauri && cargo test",
     "test:be:cov": "cd src-tauri && cargo llvm-cov --lib --html --output-dir ../coverage/backend --ignore-filename-regex '(main|menu|updater)\\.rs' && cargo llvm-cov --lib --summary-only --ignore-filename-regex '(main|menu|updater)\\.rs'",
     "test": "npm run test:fe && npm run test:be",
-    "test:cov": "npm run test:fe:cov && npm run test:be:cov && node scripts/build-coverage-index.mjs"
+    "test:cov": "npm run test:fe:cov && npm run test:be:cov && node scripts/build-coverage-index.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:collect-videos": "node scripts/collect-e2e-videos.mjs",
+    "test:e2e:demo": "node scripts/build-e2e-demo.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tauri-apps/cli": "^2.2.0",
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^31.3.0",

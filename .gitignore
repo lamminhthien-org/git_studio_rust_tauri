@@ -32,3 +32,8 @@ Thumbs.db
 
 # Coverage
 coverage/
+
+# E2E
+e2e-results/
+e2e-report/
+e2e-videos/
