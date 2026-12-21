@@ -299,6 +299,9 @@ function renderPrList() {
 }
 
 async function openPrDetail(number, tab) {
+  if (prUI.modal.classList.contains('open')) {
+    mountPrDetailToModal();
+  }
   prStopPolling();
   prState.number = number;
   prState.tab = tab || 'conversation';

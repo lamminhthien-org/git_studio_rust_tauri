@@ -20,14 +20,37 @@ use tauri::{Emitter, Manager};
 
 fn resolve_window_theme(theme: &str) -> Option<tauri::Theme> {
     match theme {
-        "light" | "light-high-contrast" | "light-colorblind" => Some(tauri::Theme::Light),
+        "light"
+        | "light-high-contrast"
+        | "light-colorblind"
+        | "catppuccin-latte"
+        | "ember"
+        | "ayu-light"
+        | "gruvbox-light"
+        | "night-owl-light"
+        | "rose-pine-dawn"
+        | "solarized-light"
+        | "tokyo-night-light" => Some(tauri::Theme::Light),
         "dark"
         | "dark-dimmed"
         | "dark-high-contrast"
         | "dark-colorblind"
         | "dracula"
         | "tokyo-night"
-        | "catppuccin-mocha" => Some(tauri::Theme::Dark),
+        | "catppuccin-mocha"
+        | "nord"
+        | "one-dark-pro"
+        | "gruvbox-dark"
+        | "solarized-dark"
+        | "rose-pine"
+        | "monokai-pro"
+        | "ayu-dark"
+        | "kanagawa"
+        | "midnight"
+        | "oled"
+        | "dusk"
+        | "night-owl"
+        | "ayu-mirage" => Some(tauri::Theme::Dark),
         _ => None, // "system" -> follow macOS appearance
     }
 }
@@ -46,6 +69,27 @@ fn normalize_theme(theme: &str) -> String {
             | "dracula"
             | "tokyo-night"
             | "catppuccin-mocha"
+            | "nord"
+            | "one-dark-pro"
+            | "gruvbox-dark"
+            | "solarized-dark"
+            | "rose-pine"
+            | "monokai-pro"
+            | "ayu-dark"
+            | "kanagawa"
+            | "midnight"
+            | "oled"
+            | "dusk"
+            | "night-owl"
+            | "ayu-mirage"
+            | "catppuccin-latte"
+            | "ember"
+            | "ayu-light"
+            | "gruvbox-light"
+            | "night-owl-light"
+            | "rose-pine-dawn"
+            | "solarized-light"
+            | "tokyo-night-light"
     );
     if valid {
         theme.to_string()
@@ -1429,7 +1473,19 @@ mod tests {
 
     #[test]
     fn resolve_window_theme_maps_light_dark_and_system() {
-        for light in ["light", "light-high-contrast", "light-colorblind"] {
+        for light in [
+            "light",
+            "light-high-contrast",
+            "light-colorblind",
+            "catppuccin-latte",
+            "ember",
+            "ayu-light",
+            "gruvbox-light",
+            "night-owl-light",
+            "rose-pine-dawn",
+            "solarized-light",
+            "tokyo-night-light",
+        ] {
             assert_eq!(resolve_window_theme(light), Some(tauri::Theme::Light));
         }
         for dark in [
@@ -1440,6 +1496,19 @@ mod tests {
             "dracula",
             "tokyo-night",
             "catppuccin-mocha",
+            "nord",
+            "one-dark-pro",
+            "gruvbox-dark",
+            "solarized-dark",
+            "rose-pine",
+            "monokai-pro",
+            "ayu-dark",
+            "kanagawa",
+            "midnight",
+            "oled",
+            "dusk",
+            "night-owl",
+            "ayu-mirage",
         ] {
             assert_eq!(resolve_window_theme(dark), Some(tauri::Theme::Dark));
         }
@@ -1462,6 +1531,27 @@ mod tests {
             "dracula",
             "tokyo-night",
             "catppuccin-mocha",
+            "nord",
+            "one-dark-pro",
+            "gruvbox-dark",
+            "solarized-dark",
+            "rose-pine",
+            "monokai-pro",
+            "ayu-dark",
+            "kanagawa",
+            "midnight",
+            "oled",
+            "dusk",
+            "night-owl",
+            "ayu-mirage",
+            "catppuccin-latte",
+            "ember",
+            "ayu-light",
+            "gruvbox-light",
+            "night-owl-light",
+            "rose-pine-dawn",
+            "solarized-light",
+            "tokyo-night-light",
         ];
         for theme in valid {
             assert_eq!(normalize_theme(theme), theme);

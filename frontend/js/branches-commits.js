@@ -193,6 +193,9 @@ function getSelectedCommitsDisplayOrder() {
 
 function updateCommitSelectionBar() {
   const count = gitState.selectedCommitShas.length;
+  if (count >= 2 && el.squashCount) {
+    el.squashCount.value = String(Math.min(count, 50));
+  }
   if (count > 0) {
     el.commitSelectionBar.classList.add('visible');
     el.commitSelectionLabel.textContent = count === 1 ? '1 commit selected' : count + ' commits selected';

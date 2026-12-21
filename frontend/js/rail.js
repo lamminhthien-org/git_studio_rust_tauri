@@ -335,10 +335,12 @@ async function syncActiveRepoView() {
     resetGitViewState();
     el.welcomeView.style.display = 'flex';
     el.gitView.classList.remove('active');
+    el.gitView.style.display = '';
     invoke('unwatch_repo').catch(() => {});
     return;
   }
   el.welcomeView.style.display = 'none';
+  el.gitView.style.display = '';
   el.gitView.classList.add('active');
   invoke('watch_repo', { repoPath: active.path }).catch(() => {});
 

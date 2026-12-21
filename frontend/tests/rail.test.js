@@ -468,4 +468,17 @@ describe('rail.js', () => {
     await new Promise((r) => setTimeout(r, 0));
     window.dispatchEvent(new Event('beforeunload'));
   });
+
+  it('clears inline display:none on gitView when returning from a PR tab', async () => {
+    mockAppState.repositories = [{ id: 'r1', name: 'Alpha', path: '/alpha' }];
+    mockAppState.activeRepoId = 'r1';
+    mockEl.gitView.style.display = 'none';
+
+    const { syncActiveRepoView } = await import('../js/rail.js');
+    await syncActiveRepoView();
+
+    expect(mockEl.welcomeView.style.display).toBe('none');
+    expect(mockEl.gitView.style.display).toBe('');
+    expect(mockEl.gitView.classList.contains('active')).toBe(true);
+  });
 });

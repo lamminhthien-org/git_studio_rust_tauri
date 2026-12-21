@@ -412,6 +412,17 @@ function handleCommitRowClick(commit, idx, e) {
   selectCommit(commit);
 }
 
+let renderedHistorySelectionKey = null;
+
+function getHistorySelectionKey(repoRoot, commit, selectedCommits) {
+  if (!commit) return null;
+  const suffix =
+    selectedCommits && selectedCommits.length > 1
+      ? selectedCommits.map((sc) => sc.sha).join(',')
+      : commit.sha;
+  return (repoRoot || '') + '::' + suffix;
+}
+
 async function refreshGitCommits() {
   const branch = el.historyBranchSelect.value || '';
   const currentBranch = (gitState.branches && gitState.branches.current) || (gitState.status && gitState.status.branch) || '';
@@ -428,6 +439,21 @@ async function refreshGitCommits() {
     gitState.commitSelectionAnchor = -1;
   }
   renderCommitRows();
+
+  const selectedCommit = gitState.selectedCommitSha
+    ? gitState.commits.find((c) => c.sha === gitState.selectedCommitSha) || null
+    : null;
+  if (selectedCommit) {
+    const selectedCommits = getSelectedCommitsChronological();
+    const selectionKey = getHistorySelectionKey(gitState.repoRoot, selectedCommit, selectedCommits);
+    if (renderedHistorySelectionKey === selectionKey && el.historyDiffBody.childNodes.length > 0) {
+      return;
+    }
+    await selectCommit(selectedCommit);
+    return;
+  }
+
+  renderedHistorySelectionKey = null;
 
   if (branch && currentBranch && branch !== currentBranch) {
     el.historyDiffHead.textContent = 'Comparing ' + currentBranch + '... ' + branch;
@@ -492,6 +518,7 @@ async function selectCommit(commit) {
       headRev,
       baseRev,
     });
+    renderedHistorySelectionKey = getHistorySelectionKey(repoRoot, commit, selectedCommits);
     if (selectedCommits.length > 1) {
       const summary = document.createElement('div');
       summary.className = 'git-multi-summary';
@@ -516,6 +543,7 @@ async function selectCommit(commit) {
     }
   } catch (err) {
     if (reqId !== selectCommit._reqId || gitState.repoRoot !== repoRoot || gitState.selectedCommitSha !== commit.sha) return;
+    renderedHistorySelectionKey = null;
     el.historyDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
   }
 }

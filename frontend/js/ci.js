@@ -1,6 +1,6 @@
 import { invoke, showToast } from './utils.js';
 import { getActiveRepo, gitState } from './state.js';
-import { openPrDetail, prUI } from './pull-requests.js';
+import { mountPrDetailToModal, openPrDetail, prUI } from './pull-requests.js';
 
 // ---- Branch CI badge + notifications ----
 const prBadge = document.getElementById('gitPrBadge');
@@ -79,6 +79,7 @@ if (prBadge) {
   prBadge.onclick = () => {
     const n = Number(prBadge.dataset.number);
     if (!n) return;
+    mountPrDetailToModal();
     prUI.modal.classList.add('open');
     openPrDetail(n, 'checks');
   };

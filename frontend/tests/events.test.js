@@ -954,10 +954,13 @@ describe('events.js', () => {
     mockRefreshGitCommits.mockRejectedValueOnce(new Error('hc err'));
     mockEl.historyBranchSelect.onchange();
     await flush();
+    mockGitState.selectedCommitShas = ['a1', 'a2', 'a3'];
     mockEl.toggleSquashBtn.onclick();
     expect(mockEl.squashBox.style.display).toBe('flex');
+    expect(mockEl.squashCount.value).toBe('3');
     mockEl.toggleSquashBtn.onclick();
     expect(mockEl.squashBox.style.display).toBe('none');
+    mockGitState.selectedCommitShas = [];
 
     mockEl.squashCount.value = '2';
     mockEl.squashMessage.value = 'squashed';

@@ -930,9 +930,18 @@ el.pullBtn.onclick = () => withLoading(el.pullBtn, () => runWithToast(async () =
   showToast('Pulled latest changes');
 }, 'Pull failed'));
 
-el.historyBranchSelect.onchange = () => refreshGitCommits().catch((e) => showToast(parseRustError(e).message));
+el.historyBranchSelect.onchange = () => {
+  gitState.selectedCommitSha = null;
+  gitState.selectedCommitShas = [];
+  gitState.commitSelectionAnchor = -1;
+  refreshGitCommits().catch((e) => showToast(parseRustError(e).message));
+};
 el.toggleSquashBtn.onclick = () => {
-  el.squashBox.style.display = el.squashBox.style.display === 'flex' ? 'none' : 'flex';
+  const opening = el.squashBox.style.display !== 'flex';
+  el.squashBox.style.display = opening ? 'flex' : 'none';
+  if (opening && gitState.selectedCommitShas.length >= 2) {
+    el.squashCount.value = String(Math.min(gitState.selectedCommitShas.length, 50));
+  }
 };
 el.squashConfirmBtn.onclick = () => withLoading(el.squashConfirmBtn, async () => {
   try {

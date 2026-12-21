@@ -197,6 +197,19 @@ describe('theme', () => {
       'monokai-pro',
       'ayu-dark',
       'kanagawa',
+      'midnight',
+      'oled',
+      'dusk',
+      'night-owl',
+      'ayu-mirage',
+      'catppuccin-latte',
+      'ember',
+      'ayu-light',
+      'gruvbox-light',
+      'night-owl-light',
+      'rose-pine-dawn',
+      'solarized-light',
+      'tokyo-night-light',
     ];
     for (const id of expectedDevThemes) {
       expect(GITHUB_THEMES.some((t) => t.id === id)).toBe(true);

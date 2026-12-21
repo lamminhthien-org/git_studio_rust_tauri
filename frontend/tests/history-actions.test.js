@@ -403,4 +403,37 @@ describe('history-actions', () => {
     rejectSecond(new Error('stale err'));
     await Promise.all([p1, p2]);
   });
+
+  it('preserves rendered commit diff view across refreshGitCommits (e.g. after push or commit)', async () => {
+    const { gitState } = await import('../js/state.js');
+    const { el } = await import('../js/dom.js');
+    const { refreshGitCommits, selectCommit } = await import('../js/history-actions.js');
+
+    gitState.repoRoot = '/repo';
+    const c1 = { sha: 'aaaa', shortSha: 'aaaa', subject: 'Keep me open' };
+    const c2 = { sha: 'bbbb', shortSha: 'bbbb', subject: 'New commit after push' };
+    gitState.commits = [c1];
+    gitState.branches = { current: 'main' };
+    el.historyBranchSelect.value = 'main';
+    gitState.selectedCommitSha = 'aaaa';
+    gitState.selectedCommitShas = ['aaaa'];
+    getSelectedCommitsChronologicalMock.mockReturnValue([c1]);
+
+    window.__TAURI__.core.invoke.mockResolvedValueOnce('commit diff content');
+    await selectCommit(c1);
+    el.historyDiffBody.innerHTML = '<div class="rendered-diff">existing diff</div>';
+    el.historyDiffHead.textContent = 'aaaa — Keep me open';
+
+    // Simulate refresh after push/commit where c1 is still in history alongside a new commit c2
+    window.__TAURI__.core.invoke.mockClear();
+    window.__TAURI__.core.invoke.mockResolvedValueOnce([c2, c1]);
+    await refreshGitCommits();
+
+    expect(gitState.selectedCommitSha).toBe('aaaa');
+    expect(el.historyDiffHead.textContent).toBe('aaaa — Keep me open');
+    expect(el.historyDiffBody.innerHTML).toBe('<div class="rendered-diff">existing diff</div>');
+    // Should only have fetched git_commits, not re-fetched git_commit_diff
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledTimes(1);
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('git_commits', expect.any(Object));
+  });
 });
