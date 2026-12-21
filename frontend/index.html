@@ -69,6 +69,7 @@
 
       <div id="repoList" class="rail-list"></div>
     </aside>
+    <div class="col-resizer col-resizer-rail" data-resizer="repo-rail" role="separator" aria-orientation="vertical" aria-label="Resize repositories sidebar" tabindex="0"><span class="col-resizer-grip" aria-hidden="true"></span></div>
 
     <!-- Main Workspace -->
     <main class="main-area">
@@ -297,6 +298,7 @@
               <button id="gitChangesStashAllBtn" class="git-btn" style="width:100%;justify-content:center" title="Stash all current changes including untracked files (git stash push -u)"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg> Stash All Changes</button>
             </div>
           </div>
+          <div class="col-resizer col-resizer-workspace" data-resizer="git-sidebar" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"><span class="col-resizer-grip" aria-hidden="true"></span></div>
           <div class="git-diff-pane">
             <div class="git-diff-head git-diff-head-bar">
               <span id="gitChangesDiffHead" class="git-diff-head-title">Select a file to view code changes</span>
@@ -335,6 +337,7 @@
             </div>
             <div class="git-list-scroll git-commits-list" id="gitCommitsList"></div>
           </div>
+          <div class="col-resizer col-resizer-workspace" data-resizer="git-sidebar" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"><span class="col-resizer-grip" aria-hidden="true"></span></div>
           <div class="git-diff-pane">
             <div id="gitHistoryDiffHead" class="git-diff-head">Select a commit to view diff (Shift+Click to select multiple)</div>
             <div id="gitHistoryDiffBody" class="git-diff-body"><div class="git-empty">Click any commit on the left to inspect its changes, Shift+Click to select multiple commits, or click Cherry-pick to cherry-pick.</div></div>
@@ -357,6 +360,7 @@
             </div>
             <div class="git-list-scroll" id="gitStashesList"></div>
           </div>
+          <div class="col-resizer col-resizer-workspace" data-resizer="git-sidebar" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"><span class="col-resizer-grip" aria-hidden="true"></span></div>
           <div class="git-diff-pane">
             <div class="git-diff-head git-diff-head-bar">
               <span id="gitStashDiffHead" class="git-diff-head-title">Select a stash to inspect</span>
@@ -377,6 +381,7 @@
             </div>
             <div class="git-list-scroll worktree-list" id="worktreeList"></div>
           </div>
+          <div class="col-resizer col-resizer-workspace" data-resizer="git-sidebar" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"><span class="col-resizer-grip" aria-hidden="true"></span></div>
           <div class="git-diff-pane">
             <div class="git-diff-head git-diff-head-bar">
               <span id="gitWorktreeDetailHead" class="git-diff-head-title">Select a worktree to inspect</span>
