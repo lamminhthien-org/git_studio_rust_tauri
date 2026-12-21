@@ -36,11 +36,16 @@ jobs:
         if: always()
         run: npm run test:e2e:collect-videos
 
+      - name: Install ffmpeg
+        if: always()
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
       - name: Build Combined Demo WebM & GIF Preview
         if: always()
         run: |
           set -e
-          ls -1 e2e-videos/*.webm | sort | sed "s/^/file '/; s/$/'/" > e2e-videos/concat.txt
+          rm -f e2e-videos/e2e-demo.webm e2e-videos/e2e-demo.gif e2e-videos/concat.txt
+          (cd e2e-videos && ls -1 *.webm | sort | sed "s/^/file '/; s/$/'/" > concat.txt)
           ffmpeg -y -f concat -safe 0 -i e2e-videos/concat.txt \
             -c:v libvpx-vp9 -crf 32 -b:v 0 \
             e2e-videos/e2e-demo.webm
