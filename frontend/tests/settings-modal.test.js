@@ -5,8 +5,44 @@ const mockShowToast = vi.fn();
 const mockGetFeatureFlags = vi.fn();
 const mockSetFeatureEnabled = vi.fn();
 const mockApplyTheme = vi.fn();
+const mockApplyFontTheme = vi.fn();
 const mockWithLoading = vi.fn((_btn, fn) => fn());
-const mockAppState = { theme: 'dark', accounts: [] };
+const mockAppState = { theme: 'dark', fontTheme: 'system', accounts: [] };
+
+const MOCK_THEMES = [
+  {
+    id: 'system',
+    name: 'System (Auto)',
+    subtitle: 'Syncs with macOS Light / Dark',
+    split: true,
+    lightPreview: { rail: '#eff2f5', canvas: '#ffffff', accent: '#0969da', add: '#dafbe1', del: '#ffebe9' },
+    darkPreview: { rail: '#010409', canvas: '#0d1117', accent: '#1f6feb', add: '#238636', del: '#f85149' },
+  },
+  {
+    id: 'dark',
+    name: 'GitHub Dark',
+    subtitle: 'Default dark theme',
+    preview: { rail: '#010409', canvas: '#0d1117', bar: '#30363d', accent: '#1f6feb', add: '#2ea043', del: '#f85149' },
+  },
+  {
+    id: 'light',
+    name: 'GitHub Light',
+    subtitle: 'Default light theme',
+    preview: { rail: '#eff2f5', canvas: '#ffffff', bar: '#d0d7de', accent: '#0969da', add: '#1f883d', del: '#cf222e' },
+  },
+  {
+    id: 'nord',
+    name: 'Nord',
+    subtitle: 'Arctic, north-bluish dark',
+    preview: { rail: '#242933', canvas: '#2e3440', bar: '#434c5e', accent: '#88c0d0', add: '#a3be8c', del: '#bf616a' },
+  },
+];
+
+const MOCK_FONT_THEMES = [
+  { id: 'system', name: 'System (SF Mono)', subtitle: 'Native macOS monospace', monoStack: 'ui-monospace, monospace' },
+  { id: 'jetbrains-mono', name: 'JetBrains Mono', subtitle: 'Increased x-height', monoStack: '"JetBrains Mono", monospace' },
+  { id: 'fira-code', name: 'Fira Code', subtitle: 'Programming ligatures', monoStack: '"Fira Code", monospace' },
+];
 
 vi.mock('../js/utils.js', () => ({
   invoke: (...args) => mockInvoke(...args),
@@ -24,10 +60,14 @@ vi.mock('../js/feature-flags.js', () => ({
 
 vi.mock('../js/state.js', () => ({
   appState: mockAppState,
+  GITHUB_THEMES: MOCK_THEMES,
+  DEV_FONT_THEMES: MOCK_FONT_THEMES,
 }));
 
 vi.mock('../js/theme.js', () => ({
   applyTheme: (...args) => mockApplyTheme(...args),
+  applyFontTheme: (...args) => mockApplyFontTheme(...args),
+  getFontThemeMeta: (id) => MOCK_FONT_THEMES.find((f) => f.id === id) || MOCK_FONT_THEMES[0],
 }));
 
 vi.mock('../js/repository.js', () => ({
@@ -43,6 +83,7 @@ describe('settings-modal.js', () => {
     document.documentElement.className = '';
     document.documentElement.style.cssText = '';
     mockAppState.theme = 'dark';
+    mockAppState.fontTheme = 'system';
     mockAppState.accounts = [];
     mockGetFeatureFlags.mockReturnValue({ exp_a: true, exp_b: false });
     mockInvoke.mockResolvedValue(null);
@@ -242,6 +283,14 @@ describe('settings-modal.js', () => {
     // Theme cards
     modal.querySelector('[data-theme-choice="light"]').click();
     expect(modal.querySelector('[data-theme-choice="light"]').classList.contains('active')).toBe(true);
+    modal.querySelector('[data-theme-choice="nord"]').click();
+    expect(modal.querySelector('[data-theme-choice="nord"]').classList.contains('active')).toBe(true);
+
+    // Developer font theme selector + live preview
+    const fontSelect = modal.querySelector('#setFontTheme');
+    fontSelect.value = 'jetbrains-mono';
+    fontSelect.dispatchEvent(new Event('change'));
+    expect(modal.querySelector('#setFontThemePreview').style.fontFamily).toContain('JetBrains Mono');
 
     // Backdrop click on child does not close; click on backdrop closes
     modal.querySelector('.settings-dialog').click();
@@ -294,5 +343,24 @@ describe('settings-modal.js', () => {
     expect(saved.gitIdentityMode).toBe('global');
     expect(saved.gitDefaultBranch).toBe('main');
     expect(saved.diffTabSize).toBe(4);
+  });
+
+  it('persists developer color theme and font theme from Appearance tab', async () => {
+    const mod = await import('../js/settings-modal.js');
+    await mod.openSettingsModal('appearance');
+    const modal = document.getElementById('settingsModal');
+
+    modal.querySelector('[data-theme-choice="nord"]').click();
+    const fontSelect = modal.querySelector('#setFontTheme');
+    fontSelect.value = 'fira-code';
+    fontSelect.dispatchEvent(new Event('change'));
+
+    modal.querySelector('#settingsSaveBtn').click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(mockApplyTheme).toHaveBeenCalledWith('nord', { persist: true });
+    expect(mockApplyFontTheme).toHaveBeenCalledWith('fira-code');
+    expect(mod.loadSettings().theme).toBe('nord');
+    expect(mod.loadSettings().fontTheme).toBe('fira-code');
   });
 });

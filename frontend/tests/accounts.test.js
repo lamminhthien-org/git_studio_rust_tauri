@@ -147,4 +147,44 @@ describe('accounts', () => {
     expect(el.acctPatForm.classList.contains('hidden')).toBe(false);
     expect(el.acctSshForm.classList.contains('hidden')).toBe(true);
   });
+
+  it('clears inputs and hides SSH form when resetSshLoginForm is called', async () => {
+    document.body.innerHTML = `
+      <div id="accountsModal">
+        <div id="accountsList"></div>
+        <button class="acct-mode-tab" data-acct-tab="pat">PAT</button>
+        <button class="acct-mode-tab active" data-acct-tab="ssh">SSH</button>
+        <div id="acctPatForm" class="hidden"></div>
+        <div id="acctSshForm">
+          <input id="sshHostInput" value="github.enterprise.local" />
+          <input id="sshKeyNameInput" value="id_ed25519_work" />
+          <div id="sshGeneratedKeyBox">
+            <textarea id="sshPublicKeyOutput">ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest</textarea>
+          </div>
+          <input id="sshKeyPathInput" value="/Users/me/.ssh/id_ed25519_work" />
+          <datalist id="sshKeySuggestions"></datalist>
+        </div>
+      </div>
+      <div id="toast"></div>
+    `;
+    const { el } = await import('../js/dom.js');
+    const { resetSshLoginForm, setAccountLoginMode } = await import('../js/accounts.js');
+
+    resetSshLoginForm();
+
+    expect(el.sshHostInput.value).toBe('github.com');
+    expect(el.sshKeyNameInput.value).toBe('');
+    expect(el.sshPublicKeyOutput.value).toBe('');
+    expect(el.sshKeyPathInput.value).toBe('');
+    expect(el.sshGeneratedKeyBox.classList.contains('hidden')).toBe(true);
+    expect(el.acctSshForm.classList.contains('hidden')).toBe(true);
+    expect(document.querySelector('[data-acct-tab="ssh"]').classList.contains('active')).toBe(false);
+
+    // Re-selecting SSH tab re-opens the form cleanly
+    window.__TAURI__.core.invoke.mockResolvedValueOnce(['/Users/me/.ssh/id_ed25519']);
+    setAccountLoginMode('ssh');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.acctSshForm.classList.contains('hidden')).toBe(false);
+    expect(document.querySelector('[data-acct-tab="ssh"]').classList.contains('active')).toBe(true);
+  });
 });

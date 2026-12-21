@@ -1,5 +1,5 @@
 import { ZOOM_STEP, clampZoom, escapeHtml, invoke, showToast } from './utils.js';
-import { GITHUB_THEMES, appState } from './state.js';
+import { DEV_FONT_THEMES, GITHUB_THEMES, appState } from './state.js';
 import { el } from './dom.js';
 
 // ---- Theme Management (GitHub Primer Color Schemes) ----
@@ -184,6 +184,28 @@ function applyZoom(zoomValue, { persist = false, notify = false } = {}) {
   }
 }
 
+function getFontThemeMeta(fontThemeId) {
+  return DEV_FONT_THEMES.find((f) => f.id === fontThemeId) || DEV_FONT_THEMES[0];
+}
+
+function applyFontTheme(fontThemeId) {
+  const normalized = DEV_FONT_THEMES.some((f) => f.id === fontThemeId) ? fontThemeId : 'system';
+  appState.fontTheme = normalized;
+  document.documentElement.dataset.fontTheme = normalized;
+
+  const meta = getFontThemeMeta(normalized);
+  if (meta && meta.monoStack) {
+    document.documentElement.style.setProperty('--font-mono', meta.monoStack);
+    document.documentElement.style.setProperty('--mono', meta.monoStack);
+  }
+
+  try {
+    if (localStorage.getItem('git-studio-font-theme') !== normalized) {
+      localStorage.setItem('git-studio-font-theme', normalized);
+    }
+  } catch {}
+}
+
 function zoomIn() {
   applyZoom(appState.zoom + ZOOM_STEP, { persist: true, notify: true });
 }
@@ -196,4 +218,14 @@ function resetZoom() {
   applyZoom(1.0, { persist: true, notify: true });
 }
 
-export { applyTheme, applyZoom, closeThemeModal, openThemeModal, resetZoom, zoomIn, zoomOut };
+export {
+  applyFontTheme,
+  applyTheme,
+  applyZoom,
+  closeThemeModal,
+  getFontThemeMeta,
+  openThemeModal,
+  resetZoom,
+  zoomIn,
+  zoomOut,
+};

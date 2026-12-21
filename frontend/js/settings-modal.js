@@ -1,7 +1,7 @@
 import { invoke, showToast } from './utils.js';
 import { FEATURE_FLAGS, getFeatureFlags, setFeatureEnabled } from './feature-flags.js';
-import { appState } from './state.js';
-import { applyTheme } from './theme.js';
+import { DEV_FONT_THEMES, GITHUB_THEMES, appState } from './state.js';
+import { applyFontTheme, applyTheme, getFontThemeMeta } from './theme.js';
 import { withLoading } from './repository.js';
 
 const SETTINGS_STORAGE_KEY = 'git-studio-settings';
@@ -38,6 +38,7 @@ const DEFAULT_SETTINGS = {
   gitLoadHookEnv: true,
   // Appearance
   theme: localStorage.getItem('git-studio-theme') || 'dark',
+  fontTheme: localStorage.getItem('git-studio-font-theme') || 'system',
   dateFormat: 'MM/dd/yyyy',
   timeFormat: '12-hour',
   numberFormat: '1,000.00',
@@ -86,6 +87,16 @@ function applyVisualSettings(settings, { persist = false } = {}) {
     const activeTheme = storedTheme || appState.theme;
     if (persist || !activeTheme || settings.theme === activeTheme) {
       applyTheme(settings.theme, { persist });
+    }
+  }
+  if (settings.fontTheme) {
+    let storedFont = null;
+    try {
+      storedFont = localStorage.getItem('git-studio-font-theme');
+    } catch {}
+    const activeFont = storedFont || appState.fontTheme;
+    if (persist || !activeFont || settings.fontTheme === activeFont) {
+      applyFontTheme(settings.fontTheme);
     }
   }
   document.documentElement.classList.toggle('a11y-underline-links', !!settings.underlineLinks);
@@ -260,20 +271,58 @@ function ensureModalMounted() {
           <!-- 5. Appearance -->
           <section class="settings-panel" data-settings-panel="appearance">
             <div class="settings-group">
-              <h3 class="settings-section-title">Theme</h3>
+              <h3 class="settings-section-title">Color Theme</h3>
+              <p class="settings-subtitle">Choose from GitHub Primer and popular developer color themes.</p>
               <div class="settings-theme-cards">
-                <button type="button" class="settings-theme-card" data-theme-choice="light">
-                  <div class="settings-theme-preview light"><div class="stp-side"></div></div>
-                  <span class="settings-theme-label">Light</span>
-                </button>
-                <button type="button" class="settings-theme-card" data-theme-choice="dark">
-                  <div class="settings-theme-preview dark"><div class="stp-side"></div></div>
-                  <span class="settings-theme-label">Dark</span>
-                </button>
-                <button type="button" class="settings-theme-card" data-theme-choice="system">
-                  <div class="settings-theme-preview system"><div class="stp-side"></div></div>
-                  <span class="settings-theme-label">System</span>
-                </button>
+                ${(Array.isArray(GITHUB_THEMES) ? GITHUB_THEMES : []).map((t) => {
+                  const preview = t.split
+                    ? `<div class="settings-theme-preview system">
+                        <div class="stp-half" style="background:${t.lightPreview.canvas};border-right:1px solid #8b949e55">
+                          <span class="stp-bar" style="background:${t.lightPreview.accent}"></span>
+                          <span class="stp-line" style="background:${t.lightPreview.add}"></span>
+                          <span class="stp-line" style="background:${t.lightPreview.del}"></span>
+                        </div>
+                        <div class="stp-half" style="background:${t.darkPreview.canvas}">
+                          <span class="stp-bar" style="background:${t.darkPreview.accent}"></span>
+                          <span class="stp-line" style="background:${t.darkPreview.add}"></span>
+                          <span class="stp-line" style="background:${t.darkPreview.del}"></span>
+                        </div>
+                      </div>`
+                    : `<div class="settings-theme-preview" style="background:${t.preview.canvas}">
+                        <div class="stp-side" style="background:${t.preview.rail};border-right:1px solid ${t.preview.bar}">
+                          <span class="stp-bar" style="background:${t.preview.accent}"></span>
+                          <span class="stp-bar" style="background:${t.preview.bar}"></span>
+                        </div>
+                        <div class="stp-main">
+                          <span class="stp-bar" style="width:55%;background:${t.preview.accent}"></span>
+                          <span class="stp-line" style="width:85%;background:${t.preview.add}"></span>
+                          <span class="stp-line" style="width:70%;background:${t.preview.del}"></span>
+                        </div>
+                      </div>`;
+                  return `
+                    <button type="button" class="settings-theme-card" data-theme-choice="${t.id}" title="${t.subtitle}">
+                      ${preview}
+                      <span class="settings-theme-label">${t.name}</span>
+                      <span class="settings-theme-sub">${t.subtitle}</span>
+                    </button>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="settings-group">
+              <h3 class="settings-section-title">Developer Font Theme</h3>
+              <p class="settings-subtitle">Select a monospace font family for diffs, commit SHAs, and code views (falls back gracefully to system monospace).</p>
+              <div class="settings-field">
+                <label class="settings-label" for="setFontTheme">Code Font Family</label>
+                <select id="setFontTheme" class="settings-select">
+                  ${(Array.isArray(DEV_FONT_THEMES) ? DEV_FONT_THEMES : []).map(
+                    (f) => `<option value="${f.id}">${f.name} — ${f.subtitle}</option>`
+                  ).join('')}
+                </select>
+              </div>
+              <div id="setFontThemePreview" class="settings-font-preview" aria-label="Font preview">
+                <div class="sfp-line sfp-add">+ const merge = (a, b) =&gt; a !== b ? [...a, ...b] : a;</div>
+                <div class="sfp-line sfp-del">- // 0O 1lI -&gt; =&gt; != === &lt;= &gt;=</div>
               </div>
             </div>
 
@@ -495,6 +544,15 @@ function wireModalEvents(root) {
     });
   });
 
+  // Font theme live preview
+  const fontSelect = root.querySelector('#setFontTheme');
+  if (fontSelect) {
+    fontSelect.addEventListener('change', () => {
+      draftSettings.fontTheme = fontSelect.value;
+      updateFontPreview(root, fontSelect.value);
+    });
+  }
+
   // Save
   const saveBtn = root.querySelector('#settingsSaveBtn');
   saveBtn.addEventListener('click', () =>
@@ -554,6 +612,15 @@ function renderAccounts(root) {
     .join('');
 }
 
+function updateFontPreview(root, fontThemeId) {
+  const preview = root.querySelector('#setFontThemePreview');
+  if (!preview) return;
+  const meta = getFontThemeMeta(fontThemeId);
+  if (meta && meta.monoStack) {
+    preview.style.fontFamily = meta.monoStack;
+  }
+}
+
 function populateFormValues(root) {
   const s = draftSettings;
   const flags = getFeatureFlags();
@@ -580,6 +647,11 @@ function populateFormValues(root) {
   root.querySelectorAll('[data-theme-choice]').forEach((c) => {
     c.classList.toggle('active', c.dataset.themeChoice === s.theme);
   });
+  const fontSelect = root.querySelector('#setFontTheme');
+  if (fontSelect) {
+    fontSelect.value = s.fontTheme || 'system';
+    updateFontPreview(root, fontSelect.value);
+  }
   root.querySelector('#setDateFormat').value = s.dateFormat;
   root.querySelector('#setTimeFormat').value = s.timeFormat;
   root.querySelector('#setNumberFormat').value = s.numberFormat;
@@ -615,6 +687,10 @@ function collectFormValues(root) {
   draftSettings.gitDefaultBranch = root.querySelector('#setGitDefaultBranch').value.trim() || 'main';
   draftSettings.gitLoadHookEnv = root.querySelector('#setGitLoadHookEnv').checked;
 
+  const fontSelect = root.querySelector('#setFontTheme');
+  if (fontSelect) {
+    draftSettings.fontTheme = fontSelect.value || 'system';
+  }
   draftSettings.dateFormat = root.querySelector('#setDateFormat').value;
   draftSettings.timeFormat = root.querySelector('#setTimeFormat').value;
   draftSettings.numberFormat = root.querySelector('#setNumberFormat').value;
@@ -643,6 +719,9 @@ export async function openSettingsModal(initialTab = 'accounts') {
   draftSettings = loadSettings();
   if (appState.theme) {
     draftSettings.theme = appState.theme;
+  }
+  if (appState.fontTheme) {
+    draftSettings.fontTheme = appState.fontTheme;
   }
   try {
     const globalCfg = await invoke('get_global_git_config');

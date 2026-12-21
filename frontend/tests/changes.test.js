@@ -548,4 +548,32 @@ describe('changes', () => {
     el.changesDiffBody = null;
     expect(() => renderChangesList({ staged: [], unstaged: [], conflicts: [] })).not.toThrow();
   });
+
+  it('renders long file paths in changes list with wrapping CSS rules', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { el } = await import('../js/dom.js');
+    const { renderChangesList } = await import('../js/changes.js');
+
+    const longPath = 'src/components/very/deeply/nested/directory/structure/VeryLongComponentFileNameForTestingWrap.tsx';
+    renderChangesList({
+      staged: [{ path: longPath, status: 'M' }],
+      unstaged: [],
+      conflicts: [{ path: 'conflicts/' + longPath, untracked: false }],
+    });
+
+    const pathEl = el.changesList.querySelector('.changes-file-path');
+    expect(pathEl).not.toBeNull();
+    expect(pathEl.title).toBe(longPath);
+    expect(pathEl.querySelector('.changes-file-dir').textContent).toBe(
+      'src/components/very/deeply/nested/directory/structure/'
+    );
+    expect(pathEl.querySelector('.changes-file-name').textContent).toBe(
+      'VeryLongComponentFileNameForTestingWrap.tsx'
+    );
+
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'frontend/styles.css'), 'utf8');
+    expect(css).toMatch(/\.changes-file-path\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/s);
+    expect(css).toMatch(/#gitChangesList\s+\.git-item-name\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/s);
+  });
 });

@@ -15,6 +15,8 @@ describe('theme', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-font-theme');
+    document.documentElement.style.cssText = '';
     vi.resetModules();
   });
 
@@ -174,5 +176,66 @@ describe('theme', () => {
     const { applyTheme } = await import('../js/theme.js');
     applyTheme('system');
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('supports popular developer color themes and developer font themes', async () => {
+    createThemeDom();
+    window.matchMedia = vi.fn(() => ({ matches: false }));
+
+    const { DEV_FONT_THEMES, GITHUB_THEMES, appState } = await import('../js/state.js');
+    const { applyFontTheme, applyTheme, getFontThemeMeta } = await import('../js/theme.js');
+
+    const expectedDevThemes = [
+      'dracula',
+      'tokyo-night',
+      'catppuccin-mocha',
+      'nord',
+      'one-dark-pro',
+      'gruvbox-dark',
+      'solarized-dark',
+      'rose-pine',
+      'monokai-pro',
+      'ayu-dark',
+      'kanagawa',
+    ];
+    for (const id of expectedDevThemes) {
+      expect(GITHUB_THEMES.some((t) => t.id === id)).toBe(true);
+      applyTheme(id);
+      expect(appState.theme).toBe(id);
+      expect(document.documentElement.dataset.theme).toBe(id);
+    }
+
+    const expectedFonts = [
+      'system',
+      'jetbrains-mono',
+      'fira-code',
+      'cascadia-code',
+      'hack',
+      'menlo',
+      'source-code-pro',
+      'ibm-plex-mono',
+      'geist-mono',
+    ];
+    for (const fontId of expectedFonts) {
+      expect(DEV_FONT_THEMES.some((f) => f.id === fontId)).toBe(true);
+      applyFontTheme(fontId);
+      expect(appState.fontTheme).toBe(fontId);
+      expect(document.documentElement.dataset.fontTheme).toBe(fontId);
+      expect(localStorage.getItem('git-studio-font-theme')).toBe(fontId);
+      expect(document.documentElement.style.getPropertyValue('--font-mono')).toBe(
+        getFontThemeMeta(fontId).monoStack
+      );
+    }
+
+    // Unknown font theme falls back to system
+    applyFontTheme('non-existent-font');
+    expect(appState.fontTheme).toBe('system');
+    expect(document.documentElement.dataset.fontTheme).toBe('system');
+
+    // localStorage error in applyFontTheme does not throw
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('denied');
+    });
+    expect(() => applyFontTheme('fira-code')).not.toThrow();
   });
 });

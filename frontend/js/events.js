@@ -13,7 +13,7 @@ import {
   switchRepoSettingsTab,
   withLoading,
 } from './repository.js';
-import { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, setAccountLoginMode } from './accounts.js';
+import { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, resetSshLoginForm, setAccountLoginMode } from './accounts.js';
 import { closeCloneModal, loadCloneGithubRepos, openCloneModal, renderCloneGithubRepoList, setCloneMode } from './clone.js';
 import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
 import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './history-actions.js';
@@ -243,6 +243,7 @@ if (el.sshLoginBtn) {
     el.sshLoginBtn.textContent = 'Signing in...';
     try {
       const acct = await invoke('github_login_ssh', { host, keyPath });
+      resetSshLoginForm();
       const state = await invoke('get_app_state');
       applyAppState(state);
       renderAccountsList();

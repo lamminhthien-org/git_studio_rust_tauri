@@ -36,6 +36,18 @@ function setAccountLoginMode(mode) {
   if (isSsh) loadSshKeySuggestions();
 }
 
+function resetSshLoginForm() {
+  if (el.sshHostInput) el.sshHostInput.value = 'github.com';
+  if (el.sshKeyNameInput) el.sshKeyNameInput.value = '';
+  if (el.sshPublicKeyOutput) el.sshPublicKeyOutput.value = '';
+  if (el.sshKeyPathInput) el.sshKeyPathInput.value = '';
+  if (el.sshGeneratedKeyBox) el.sshGeneratedKeyBox.classList.add('hidden');
+  if (el.acctSshForm) el.acctSshForm.classList.add('hidden');
+  document.querySelectorAll('[data-acct-tab="ssh"]').forEach((btn) => {
+    btn.classList.remove('active');
+  });
+}
+
 function openAccountsModal() {
   renderAccountsList();
   el.accountsModal.classList.add('open');
@@ -102,4 +114,4 @@ function renderAccountsList() {
   });
 }
 
-export { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, setAccountLoginMode };
+export { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, resetSshLoginForm, setAccountLoginMode };
