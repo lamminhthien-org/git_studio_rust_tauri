@@ -139,6 +139,30 @@ function buildGitHubCommitUrl(sha, remotes) {
   return info.baseUrl + '/commit/' + encodeURIComponent(sha);
 }
 
+function isBranchPublished(branchName, branchesData, statusData) {
+  const name = String(branchName || '').trim();
+  if (!name) return false;
+  const data = branchesData || gitState.branches || {};
+  const status = statusData || gitState.status || null;
+  const local = Array.isArray(data.local) ? data.local : [];
+  const remote = Array.isArray(data.remote) ? data.remote : [];
+
+  const localBranch = local.find((b) => b.name === name);
+  if (localBranch) {
+    if (localBranch.upstream && String(localBranch.upstream).trim()) return true;
+    if (status && status.branch === name && status.upstream && String(status.upstream).trim()) return true;
+    return false;
+  }
+
+  if (remote.some((b) => b.name === name)) return true;
+
+  if (status && status.branch === name) {
+    return Boolean(status.upstream && String(status.upstream).trim());
+  }
+
+  return false;
+}
+
 function buildGitHubBranchUrl(branchName, remotes) {
   if (!branchName) return null;
   const info = getGitHubRemoteInfo(remotes);
@@ -620,4 +644,4 @@ function openCommitContextMenu(clientX, clientY) {
   menu.style.top = Math.max(pad, top) + 'px';
 }
 
-export { buildGitHubBranchUrl, buildGitHubCommitUrl, buildGitHubFileUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, joinRepoPath, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows, updateCommitRowSelection };
+export { buildGitHubBranchUrl, buildGitHubCommitUrl, buildGitHubFileUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, isBranchPublished, joinRepoPath, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows, updateCommitRowSelection };

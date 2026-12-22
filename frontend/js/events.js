@@ -15,7 +15,7 @@ import {
 } from './repository.js';
 import { closeAccountsModal, loadSshKeySuggestions, openAccountsModal, renderAccountsList, resetSshLoginForm, setAccountLoginMode } from './accounts.js';
 import { closeCloneModal, loadCloneGithubRepos, openCloneModal, renderCloneGithubRepoList, setCloneMode } from './clone.js';
-import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
+import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, isBranchPublished, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
 import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './history-actions.js';
 import { closeCherryPickModal, confirmCherryPickModal, openCherryPickModal, renderCherryPickBranchList } from './cherry-pick.js';
 import { getIncludedFiles, getUnifiedChangedFiles, renderChangesList } from './changes.js';
@@ -427,8 +427,9 @@ el.branchSelect.oncontextmenu = (e) => {
   const name = el.branchSelect.value;
   const data = gitState.branches || {};
   const isLocal = (data.local || []).some((b) => b.name === name);
-  const githubUrl = buildGitHubBranchUrl(name);
-  openSimpleContextMenu(e.clientX, e.clientY, name, [
+  const isPublished = isBranchPublished(name);
+  const githubUrl = isPublished ? buildGitHubBranchUrl(name) : null;
+  const menuItems = [
     {
       label: 'Rename...',
       disabled: !isLocal,
@@ -436,14 +437,18 @@ el.branchSelect.oncontextmenu = (e) => {
       onClick: () => { if (el.renameBranchBtn) el.renameBranchBtn.click(); },
     },
     { label: 'Copy Branch Name', onClick: () => copyWithToast(name, 'Copied branch name') },
-    {
+  ];
+  if (isPublished) {
+    menuItems.push({
       label: 'View Branch on GitHub',
       disabled: !githubUrl,
       title: githubUrl ? 'Open ' + githubUrl + ' in browser' : 'No GitHub remote configured for this repository',
       onClick: () => {
         if (githubUrl) openUrlInBrowser(githubUrl);
       },
-    },
+    });
+  }
+  menuItems.push(
     { sep: true },
     {
       label: 'Delete...',
@@ -452,7 +457,8 @@ el.branchSelect.oncontextmenu = (e) => {
       title: isLocal ? 'Delete this branch locally (remote is untouched)' : 'Only local branches can be deleted',
       onClick: () => openDeleteBranchModal(name),
     },
-  ]);
+  );
+  openSimpleContextMenu(e.clientX, e.clientY, name, menuItems);
 };
 
 const repoContextHandler = (e) => {

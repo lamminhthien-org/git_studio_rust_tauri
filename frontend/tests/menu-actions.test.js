@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const mockIsBranchPublished = vi.fn(() => true);
 const mockCycleWorkspaceOrGitTab = vi.fn();
 const mockHandleCloseTabOrPopup = vi.fn();
 const mockOpenPrModal = vi.fn();
@@ -23,6 +24,10 @@ const mockInvoke = vi.fn();
 const mockOpenUrlInBrowser = vi.fn();
 const mockParseRustError = vi.fn((e) => ({ message: e?.message || String(e) }));
 const mockShowToast = vi.fn();
+
+vi.mock('../js/branches-commits.js', () => ({
+  isBranchPublished: (...args) => mockIsBranchPublished(...args),
+}));
 
 vi.mock('../js/events.js', () => ({
   cycleWorkspaceOrGitTab: (...args) => mockCycleWorkspaceOrGitTab(...args),
@@ -420,6 +425,13 @@ describe('menu-actions.js', () => {
     expect(mockOpenUrlInBrowser).toHaveBeenCalledWith('https://github.com/acme/demo/compare/main');
     mod.handleMenuAction('view-branch-on-github');
     expect(mockOpenUrlInBrowser).toHaveBeenCalledWith('https://github.com/acme/demo/tree/main');
+
+    // Unpublished branch does not open GitHub URL
+    mockIsBranchPublished.mockReturnValueOnce(false);
+    mockOpenUrlInBrowser.mockClear();
+    mod.handleMenuAction('view-branch-on-github');
+    expect(mockOpenUrlInBrowser).not.toHaveBeenCalled();
+    expect(mockShowToast).toHaveBeenCalledWith('Branch has not been published yet', true);
 
     // Without currentBranch
     mockGitState.currentBranch = '';

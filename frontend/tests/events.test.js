@@ -43,6 +43,7 @@ const mockRenderCloneGithubRepoList = vi.fn();
 const mockSetCloneMode = vi.fn();
 
 const mockBuildGitHubBranchUrl = vi.fn();
+const mockIsBranchPublished = vi.fn(() => true);
 const mockCloseCommitContextMenu = vi.fn();
 const mockCopyWithToast = vi.fn();
 const mockGetSelectedCommitsChronological = vi.fn(() => []);
@@ -168,6 +169,7 @@ vi.mock('../js/branches-commits.js', () => ({
   closeCommitContextMenu: (...args) => mockCloseCommitContextMenu(...args),
   copyWithToast: (...args) => mockCopyWithToast(...args),
   getSelectedCommitsChronological: (...args) => mockGetSelectedCommitsChronological(...args),
+  isBranchPublished: (...args) => mockIsBranchPublished(...args),
   openFilePathContextMenu: (...args) => mockOpenFilePathContextMenu(...args),
   openSimpleContextMenu: (...args) => mockOpenSimpleContextMenu(...args),
   refreshGitBranches: (...args) => mockRefreshGitBranches(...args),
@@ -665,7 +667,8 @@ describe('events.js', () => {
     mockEl.changesDiffHead.oncontextmenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 1, clientY: 2 });
     expect(mockOpenFilePathContextMenu).toHaveBeenCalledWith(1, 2, 'a.js');
 
-    // branchSelect contextmenu (local + githubUrl)
+    // branchSelect contextmenu (local + published + githubUrl)
+    mockIsBranchPublished.mockReturnValueOnce(true);
     mockBuildGitHubBranchUrl.mockReturnValueOnce('https://github.com/a/b/tree/main');
     mockEl.branchSelect.oncontextmenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 5, clientY: 6 });
     const items = mockOpenSimpleContextMenu.mock.calls[0][3];
@@ -676,16 +679,23 @@ describe('events.js', () => {
     expect(mockCopyWithToast).toHaveBeenCalledWith('main', 'Copied branch name');
     expect(mockOpenUrlInBrowser).toHaveBeenCalledWith('https://github.com/a/b/tree/main');
 
+    // branchSelect contextmenu (unpublished local branch hides View Branch on GitHub)
+    mockIsBranchPublished.mockReturnValueOnce(false);
+    mockEl.branchSelect.oncontextmenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 5, clientY: 6 });
+    const unpublishedItems = mockOpenSimpleContextMenu.mock.calls[1][3];
+    expect(unpublishedItems.some((item) => item.label === 'View Branch on GitHub')).toBe(false);
+
     // branchSelect contextmenu (remote + no githubUrl)
     mockEl.branchSelect.value = 'origin/feat';
+    mockIsBranchPublished.mockReturnValueOnce(true);
     mockBuildGitHubBranchUrl.mockReturnValueOnce(null);
     mockEl.branchSelect.oncontextmenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 5, clientY: 6 });
-    const items2 = mockOpenSimpleContextMenu.mock.calls[1][3];
+    const items2 = mockOpenSimpleContextMenu.mock.calls[2][3];
     items2[2].onClick();
 
     // repoPath / repoName contextmenu & click
     mockEl.repoPath.oncontextmenu({ preventDefault: vi.fn(), stopPropagation: vi.fn(), clientX: 1, clientY: 2 });
-    mockOpenSimpleContextMenu.mock.calls[2][3][0].onClick();
+    mockOpenSimpleContextMenu.mock.calls[3][3][0].onClick();
     mockEl.repoPath.onclick();
     expect(mockCopyWithToast).toHaveBeenCalledWith('/repo', 'Copied repository path');
   });

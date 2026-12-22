@@ -100,6 +100,7 @@ describe('branches-commits', () => {
       buildGitHubCommitUrl,
       buildGitHubBranchUrl,
       buildGitHubFileUrl,
+      isBranchPublished,
       joinRepoPath,
     } = await import('../js/branches-commits.js');
 
@@ -138,6 +139,37 @@ describe('branches-commits', () => {
     // joinRepoPath
     gitState.repoRoot = '';
     expect(joinRepoPath('a.txt')).toBe('/a.txt');
+
+    // isBranchPublished
+    expect(isBranchPublished('')).toBe(false);
+    expect(
+      isBranchPublished(
+        'feat/local-only',
+        { local: [{ name: 'feat/local-only', upstream: '' }], remote: [] },
+        { branch: 'feat/local-only', upstream: '' }
+      )
+    ).toBe(false);
+    expect(
+      isBranchPublished(
+        'main',
+        { local: [{ name: 'main', upstream: 'origin/main' }], remote: [] },
+        null
+      )
+    ).toBe(true);
+    expect(
+      isBranchPublished(
+        'feat/status-upstream',
+        { local: [{ name: 'feat/status-upstream', upstream: '' }], remote: [] },
+        { branch: 'feat/status-upstream', upstream: 'origin/feat/status-upstream' }
+      )
+    ).toBe(true);
+    expect(
+      isBranchPublished(
+        'origin/release',
+        { local: [], remote: [{ name: 'origin/release' }] },
+        null
+      )
+    ).toBe(true);
     gitState.repoRoot = '/repo///';
     expect(joinRepoPath('a.txt')).toBe('/repo/a.txt');
   });

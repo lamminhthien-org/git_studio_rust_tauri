@@ -1,3 +1,4 @@
+import { isBranchPublished } from './branches-commits.js';
 import { cycleWorkspaceOrGitTab, handleCloseTabOrPopup } from './events.js';
 import { openPrModal } from './pull-requests.js';
 import { applyAppState, applyRepoRailCollapsed, syncActiveRepoView, toggleRepoRail } from './rail.js';
@@ -432,6 +433,10 @@ export function handleMenuAction(action) {
         break;
       }
       const branch = gitState.currentBranch;
+      if (branch && !isBranchPublished(branch)) {
+        showToast('Branch has not been published yet', true);
+        break;
+      }
       openUrlInBrowser(branch ? `${baseUrl}/tree/${encodeURIComponent(branch)}` : baseUrl);
       break;
     }
