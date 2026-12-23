@@ -60,28 +60,38 @@ jobs:
           TMP_DIR="release-downloads"
           mkdir -p "$TMP_DIR"
 
-          MACOS_ARM64="Git-Studio_${VERSION}_macos_arm64.dmg"
-          MACOS_AMD64="Git-Studio_${VERSION}_macos_amd64.dmg"
-          LINUX_AMD64="Git-Studio_${VERSION}_linux_amd64.AppImage"
-          LINUX_ARM64="Git-Studio_${VERSION}_linux_arm64.AppImage"
-
           gh release download "$TAG" \
             --repo "${{ github.repository }}" \
             --dir "$TMP_DIR" \
-            --pattern "$MACOS_ARM64" \
-            --pattern "$MACOS_AMD64" \
-            --pattern "$LINUX_AMD64" \
-            --pattern "$LINUX_ARM64"
+            --pattern "Git-Studio_*_macos_arm64.dmg" \
+            --pattern "Git-Studio_*_macos_amd64.dmg" \
+            --pattern "Git-Studio_*_linux_amd64.AppImage" \
+            --pattern "Git-Studio_*_linux_arm64.AppImage"
 
-          sha_of() {
-            local file="$TMP_DIR/$1"
-            if [ ! -f "$file" ]; then
-              echo "Missing expected release asset: $1" >&2
+          find_asset() {
+            local pattern="$1"
+            local match
+            match=$(find "$TMP_DIR" -maxdepth 1 -type f -name "$pattern" | head -n 1)
+            if [ -z "$match" ]; then
+              echo "Missing expected release asset matching: $pattern" >&2
               exit 1
             fi
-            sha256sum "$file" | awk '{print $1}'
+            basename "$match"
           }
 
+          MACOS_ARM64=$(find_asset "Git-Studio_*_macos_arm64.dmg")
+          MACOS_AMD64=$(find_asset "Git-Studio_*_macos_amd64.dmg")
+          LINUX_AMD64=$(find_asset "Git-Studio_*_linux_amd64.AppImage")
+          LINUX_ARM64=$(find_asset "Git-Studio_*_linux_arm64.AppImage")
+
+          ASSET_VERSION="${MACOS_ARM64#Git-Studio_}"
+          ASSET_VERSION="${ASSET_VERSION%_macos_arm64.dmg}"
+
+          sha_of() {
+            sha256sum "$TMP_DIR/$1" | awk '{print $1}'
+          }
+
+          echo "asset_version=${ASSET_VERSION}" >> "$GITHUB_OUTPUT"
           echo "macos_arm64=$(sha_of "$MACOS_ARM64")" >> "$GITHUB_OUTPUT"
           echo "macos_amd64=$(sha_of "$MACOS_AMD64")" >> "$GITHUB_OUTPUT"
           echo "linux_amd64=$(sha_of "$LINUX_AMD64")" >> "$GITHUB_OUTPUT"
@@ -98,6 +108,7 @@ jobs:
         run: |
           node scripts/generate-homebrew.mjs \
             --version "${{ steps.release.outputs.version }}" \
+            --asset-version "${{ steps.checksums.outputs.asset_version }}" \
             --tag "${{ steps.release.outputs.tag }}" \
             --repo "${{ github.repository }}" \
             --out-dir "homebrew-tap" \

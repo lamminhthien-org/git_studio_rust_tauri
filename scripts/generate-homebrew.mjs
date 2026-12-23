@@ -27,8 +27,9 @@ function requireArg(args, key) {
   return val;
 }
 
-function renderCask({ version, tag, repo, macosArm64Sha256, macosAmd64Sha256 }) {
+function renderCask({ version, assetVersion, tag, repo, macosArm64Sha256, macosAmd64Sha256 }) {
   const releaseTag = tag === `v${version}` ? "v#{version}" : tag;
+  const fileVersion = assetVersion === version ? "#{version}" : assetVersion;
   return `cask "git-studio" do
   arch arm: "arm64", intel: "amd64"
 
@@ -36,7 +37,7 @@ function renderCask({ version, tag, repo, macosArm64Sha256, macosAmd64Sha256 }) 
   sha256 arm:   "${macosArm64Sha256}",
          intel: "${macosAmd64Sha256}"
 
-  url "https://github.com/${repo}/releases/download/${releaseTag}/Git-Studio_#{version}_macos_#{arch}.dmg"
+  url "https://github.com/${repo}/releases/download/${releaseTag}/Git-Studio_${fileVersion}_macos_#{arch}.dmg"
   name "Git Studio"
   desc "Fast, cross-platform Git client built with Rust & Tauri v2"
   homepage "https://github.com/${repo}"
@@ -58,8 +59,9 @@ end
 `;
 }
 
-function renderFormula({ version, tag, repo, linuxAmd64Sha256, linuxArm64Sha256 }) {
+function renderFormula({ version, assetVersion, tag, repo, linuxAmd64Sha256, linuxArm64Sha256 }) {
   const releaseTag = tag === `v${version}` ? "v#{version}" : tag;
+  const fileVersion = assetVersion === version ? "#{version}" : assetVersion;
   return `class GitStudio < Formula
   desc "Fast, cross-platform Git client built with Rust & Tauri v2"
   homepage "https://github.com/${repo}"
@@ -69,12 +71,12 @@ function renderFormula({ version, tag, repo, linuxAmd64Sha256, linuxArm64Sha256 
 
   on_linux do
     on_intel do
-      url "https://github.com/${repo}/releases/download/${releaseTag}/Git-Studio_#{version}_linux_amd64.AppImage"
+      url "https://github.com/${repo}/releases/download/${releaseTag}/Git-Studio_${fileVersion}_linux_amd64.AppImage"
       sha256 "${linuxAmd64Sha256}"
     end
 
     on_arm do
-      url "https://github.com/${repo}/releases/download/${releaseTag}/Git-Studio_#{version}_linux_arm64.AppImage"
+      url "https://github.com/${repo}/releases/download/${releaseTag}/Git-Studio_${fileVersion}_linux_arm64.AppImage"
       sha256 "${linuxArm64Sha256}"
     end
   end
@@ -100,6 +102,7 @@ end
 function main() {
   const args = parseArgs(process.argv);
   const version = requireArg(args, "version").replace(/^v/, "");
+  const assetVersion = (args["asset-version"] || version).replace(/^v/, "");
   const tag = args.tag || `v${version}`;
   const repo = args.repo || "lamminhthien-org/git_studio_rust_tauri";
   const outDir = requireArg(args, "out-dir");
@@ -119,12 +122,12 @@ function main() {
 
   fs.writeFileSync(
     caskPath,
-    renderCask({ version, tag, repo, macosArm64Sha256, macosAmd64Sha256 }),
+    renderCask({ version, assetVersion, tag, repo, macosArm64Sha256, macosAmd64Sha256 }),
     "utf8",
   );
   fs.writeFileSync(
     formulaPath,
-    renderFormula({ version, tag, repo, linuxAmd64Sha256, linuxArm64Sha256 }),
+    renderFormula({ version, assetVersion, tag, repo, linuxAmd64Sha256, linuxArm64Sha256 }),
     "utf8",
   );
 
