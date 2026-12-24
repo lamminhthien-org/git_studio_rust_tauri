@@ -7,6 +7,9 @@ const renderUnifiedDiffMock = vi.fn();
 const getMediaCategoryMock = vi.fn(() => null);
 const renderMediaPreviewMock = vi.fn();
 const openFilePathContextMenuMock = vi.fn();
+const openSimpleContextMenuMock = vi.fn();
+const joinRepoPathMock = vi.fn((rel) => '/repo/' + rel);
+const copyWithToastMock = vi.fn();
 const runRevertActionMock = vi.fn();
 const openConflictModalMock = vi.fn();
 const refreshGitStatusMock = vi.fn();
@@ -23,6 +26,9 @@ vi.mock('../js/diff.js', () => ({
 }));
 vi.mock('../js/branches-commits.js', () => ({
   openFilePathContextMenu: (...a) => openFilePathContextMenuMock(...a),
+  openSimpleContextMenu: (...a) => openSimpleContextMenuMock(...a),
+  joinRepoPath: (...a) => joinRepoPathMock(...a),
+  copyWithToast: (...a) => copyWithToastMock(...a),
 }));
 vi.mock('../js/history-actions.js', () => ({ runRevertAction: (...a) => runRevertActionMock(...a) }));
 vi.mock('../js/conflicts.js', () => ({ openConflictModal: (...a) => openConflictModalMock(...a) }));
@@ -575,5 +581,103 @@ describe('changes', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'frontend/styles.css'), 'utf8');
     expect(css).toMatch(/\.changes-file-path\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/s);
     expect(css).toMatch(/#gitChangesList\s+\.git-item-name\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/s);
+  });
+
+  it('supports Cmd/Ctrl+click, Shift+click multi-selection, bulk checkbox toggle, and multi-file context menu', async () => {
+    const { gitState } = await import('../js/state.js');
+    const { el } = await import('../js/dom.js');
+    const { renderChangesList } = await import('../js/changes.js');
+
+    gitState.repoRoot = '/repo';
+    gitState.selectedFile = null;
+    gitState.selectedFilePaths = [];
+    gitState.fileSelectionAnchor = -1;
+    gitState.excludedPaths = new Set();
+
+    renderChangesList({
+      staged: [
+        { path: 'a.js', status: 'M' },
+        { path: 'b.js', status: 'A' },
+      ],
+      unstaged: [
+        { path: 'c.js', status: 'M' },
+        { path: 'd.js', status: '??', untracked: true },
+      ],
+      conflicts: [],
+    });
+
+    const rowA = el.changesList.querySelector('.changes-file-row[data-path="a.js"]');
+    const rowB = el.changesList.querySelector('.changes-file-row[data-path="b.js"]');
+    const rowC = el.changesList.querySelector('.changes-file-row[data-path="c.js"]');
+    const rowD = el.changesList.querySelector('.changes-file-row[data-path="d.js"]');
+
+    // Plain click selects a.js
+    window.__TAURI__.core.invoke.mockResolvedValue('diff');
+    rowA.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js']);
+    expect(rowA.classList.contains('selected')).toBe(true);
+
+    // Shift+click on c.js selects a.js, b.js, c.js
+    rowC.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'b.js', 'c.js']);
+    expect(rowA.classList.contains('selected')).toBe(true);
+    expect(rowB.classList.contains('selected')).toBe(true);
+    expect(rowC.classList.contains('selected')).toBe(true);
+    expect(rowD.classList.contains('selected')).toBe(false);
+
+    // Cmd/Ctrl+click on d.js adds d.js; Cmd/Ctrl+click on b.js removes b.js
+    rowD.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'b.js', 'c.js', 'd.js']);
+    rowB.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'c.js', 'd.js']);
+    expect(rowB.classList.contains('selected')).toBe(false);
+
+    // Unchecking checkbox on one selected file (a.js) unchecks all selected files (a.js, c.js, d.js)
+    const cbA = rowA.querySelector('.changes-file-checkbox');
+    cbA.checked = false;
+    cbA.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(gitState.excludedPaths.has('a.js')).toBe(true);
+    expect(gitState.excludedPaths.has('c.js')).toBe(true);
+    expect(gitState.excludedPaths.has('d.js')).toBe(true);
+    expect(gitState.excludedPaths.has('b.js')).toBe(false);
+    expect(rowC.querySelector('.changes-file-checkbox').checked).toBe(false);
+    expect(rowD.querySelector('.changes-file-checkbox').checked).toBe(false);
+    expect(rowB.querySelector('.changes-file-checkbox').checked).toBe(true);
+
+    // Context menu on a multi-selected file opens multi-file menu
+    openSimpleContextMenuMock.mockClear();
+    rowC.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 }));
+    expect(openSimpleContextMenuMock).toHaveBeenCalledTimes(1);
+    const [x, y, header, items] = openSimpleContextMenuMock.mock.calls[0];
+    expect(x).toBe(10);
+    expect(y).toBe(20);
+    expect(header).toBe('3 files selected');
+    const labels = items.filter((it) => !it.sep).map((it) => it.label);
+    expect(labels).toContain('Include 3 Files in Commit');
+    expect(labels).toContain('Discard 3 Files…');
+    expect(labels).toContain('Copy 3 File Paths');
+    expect(labels).toContain('Copy 3 Relative File Paths');
+
+    // Triggering "Discard 3 Files…" calls git_discard for each selected file
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+    window.__TAURI__.core.invoke.mockClear();
+    const discardItem = items.find((it) => it.label === 'Discard 3 Files…');
+    await discardItem.onClick();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('git_discard', {
+      repoPath: '/repo',
+      filePath: 'a.js',
+      untracked: false,
+    });
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('git_discard', {
+      repoPath: '/repo',
+      filePath: 'c.js',
+      untracked: false,
+    });
+    expect(window.__TAURI__.core.invoke).toHaveBeenCalledWith('git_discard', {
+      repoPath: '/repo',
+      filePath: 'd.js',
+      untracked: true,
+    });
   });
 });

@@ -9,6 +9,7 @@ export const tabsState = {
 };
 
 let draggedTabId = null;
+let persistTabs = true;
 
 function reorderTab(fromId, toId, insertAfter = false) {
   const fromIdx = tabsState.tabs.findIndex((t) => t.id === fromId);
@@ -50,6 +51,7 @@ function loadStoredTabs() {
 }
 
 function saveStoredTabs() {
+  if (!persistTabs) return;
   try {
     localStorage.setItem(
       TABS_STORAGE_KEY,
@@ -309,8 +311,16 @@ export async function reopenClosedTab() {
 }
 
 export function initTabs(opts = {}) {
-  callbacks = { ...callbacks, ...opts };
-  loadStoredTabs();
+  const { persist = true, ...cbOpts } = opts;
+  persistTabs = persist !== false;
+  callbacks = { ...callbacks, ...cbOpts };
+  if (persistTabs) {
+    loadStoredTabs();
+  } else {
+    tabsState.tabs = [];
+    tabsState.activeTabId = null;
+    tabsState.closedTabs = [];
+  }
   renderTabBar();
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

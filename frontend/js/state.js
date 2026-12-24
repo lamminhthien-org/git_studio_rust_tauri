@@ -308,6 +308,8 @@ const gitState = {
   branches: null,
   commits: [],
   selectedFile: null,
+  selectedFilePaths: [],
+  fileSelectionAnchor: -1,
   excludedPaths: new Set(),
   changesFilter: {
     text: '',

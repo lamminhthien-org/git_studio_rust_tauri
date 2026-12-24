@@ -265,4 +265,64 @@ test.describe('Git Studio E2E (All Features except Login)', () => {
       .poll(() => invokedCommands.some((c) => c.cmd === 'open_in_gitk' && c.args?.filePath === 'app.js'))
       .toBe(true);
   });
+
+  test('11 - Popout repo window with multiple tabs open shows only popped-out repo tab', async ({ page, context }) => {
+    const secondFixture = createFixtureRepo('second-repo');
+    try {
+      const { invokedCommands } = await attachTauriMockBridge(page, {
+        repoDir: fixture.repoDir,
+        startWithRepo: true,
+        extraRepos: [secondFixture.repoDir],
+      });
+      await page.goto('/');
+
+      await expect(page.locator('#gitStudioView')).toBeVisible();
+      await expect(page.locator('#workspaceTabBar .workspace-tab')).toHaveCount(1);
+      await expect(page.locator('#workspaceTabBar .workspace-tab.active')).toContainText('demo-repo');
+
+      // Open the second repository as a second tab
+      await page.locator('#repoList').getByText('second-repo', { exact: true }).click();
+      await expect(page.locator('#gitRepoName')).toHaveText('second-repo');
+      await expect(page.locator('#workspaceTabBar .workspace-tab')).toHaveCount(2);
+      await expect(page.locator('#workspaceTabBar .workspace-tab.active')).toContainText('second-repo');
+
+      // Pop out the second-repo tab from the tab bar
+      await page.locator('.workspace-tab[data-tab-id="repo:repo-e2e-2"] .workspace-tab-popout').click();
+      await expect
+        .poll(() =>
+          invokedCommands.some((c) => c.cmd === 'open_repo_window' && c.args?.repoId === 'repo-e2e-2')
+        )
+        .toBe(true);
+
+      // Main window should now only have demo-repo tab open
+      await expect(page.locator('#workspaceTabBar .workspace-tab')).toHaveCount(1);
+      await expect(page.locator('#workspaceTabBar .workspace-tab.active')).toContainText('demo-repo');
+
+      // Open the popped-out repo window in the same browser context (shared localStorage)
+      const popoutPage = await context.newPage();
+      await attachTauriMockBridge(popoutPage, {
+        repoDir: fixture.repoDir,
+        startWithRepo: true,
+        extraRepos: [secondFixture.repoDir],
+      });
+      await popoutPage.goto('/?window=repo&repoId=repo-e2e-2');
+
+      // Popped-out window must show second-repo in BOTH content and tab bar (not demo-repo)
+      await expect(popoutPage.locator('#gitStudioView')).toBeVisible();
+      await expect(popoutPage.locator('#gitRepoName')).toHaveText('second-repo');
+      await expect(popoutPage.locator('#workspaceTabBar .workspace-tab')).toHaveCount(1);
+      await expect(popoutPage.locator('#workspaceTabBar .workspace-tab.active')).toContainText('second-repo');
+      await expect(popoutPage.locator('#workspaceTabBar')).not.toContainText('demo-repo');
+
+      // Main window's persisted tabs in localStorage must remain intact
+      const storedTabs = await popoutPage.evaluate(() =>
+        JSON.parse(localStorage.getItem('git-studio-workspace-tabs') || '{}')
+      );
+      expect(storedTabs.tabs?.map((t) => t.id)).toEqual(['repo:repo-e2e-1']);
+
+      await popoutPage.close();
+    } finally {
+      secondFixture.cleanup();
+    }
+  });
 });

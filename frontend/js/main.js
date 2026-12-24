@@ -59,6 +59,7 @@ initSearchHandlers();
       }
     }
     initTabs({
+      persist: standaloneWindow !== 'repo',
       onActivateRepo: async (repoId) => {
         const prTabView = document.getElementById('prTabView');
         if (prTabView) prTabView.style.display = 'none';

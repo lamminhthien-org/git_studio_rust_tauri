@@ -1,6 +1,12 @@
-# Release v1.1.11
+# Release v1.1.14
 
 ## What's New
+- **Fixed Popout Repo Window Tab Mismatch**: Popped-out repository windows (`?window=repo&repoId=...`) now use isolated in-memory tab state instead of loading or overwriting the main window's `localStorage` tabs, ensuring the tab bar and content always match the popped-out repository when multiple tabs are open.
+- **Changes View Improvements**: Enhanced file changes selection and staging interactions with updated unit test coverage.
+- **Homebrew Release Asset Matching**: Improved Homebrew tap asset matching by glob and support for mismatched asset versions.
+- Added unit and Playwright E2E test coverage for popping out a repository tab while multiple tabs are open.
+
+## Included from 1.1.11
 - **In-App SSH Key Generation**: Added support for generating new `ed25519` SSH keys directly from the Accounts SSH login modal with key name validation and overwrite protection.
 - **Quick Public Key Setup**: Displays the generated public key with one-click **Copy Public Key** and **Add SSH Key on GitHub** buttons, automatically fills in the private key path, and refreshes SSH key suggestions.
 - Added backend `github_generate_ssh_key` command and unit tests for SSH key name validation and keypair generation.

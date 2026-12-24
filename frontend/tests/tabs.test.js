@@ -366,4 +366,21 @@ describe('tabs.js', () => {
     document.getElementById('prTabView').remove();
     window.dispatchEvent(new CustomEvent('git-studio:feature-flag-changed', { detail: { flagId: 'tabs', enabled: false } }));
   });
+
+  it('does not load or overwrite localStorage when persist is false (popout repo window)', async () => {
+    const stored = JSON.stringify({
+      tabs: [{ id: 'repo:main-1', type: 'repo', repoId: 'main-1', title: 'Main Repo' }],
+      activeTabId: 'repo:main-1',
+    });
+    localStorage.setItem('git-studio-workspace-tabs', stored);
+
+    initTabs({ persist: false });
+    expect(tabsState.tabs).toEqual([]);
+    expect(tabsState.activeTabId).toBeNull();
+
+    await openRepoTab({ id: 'popout-2', name: 'Popout Repo', path: '/popout' });
+    expect(tabsState.tabs).toHaveLength(1);
+    expect(tabsState.tabs[0].id).toBe('repo:popout-2');
+    expect(localStorage.getItem('git-studio-workspace-tabs')).toBe(stored);
+  });
 });

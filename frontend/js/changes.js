@@ -5,7 +5,7 @@ import { applyAppState } from './rail.js';
 import { hasOrigin } from './repository.js';
 import { openAccountsModal } from './accounts.js';
 import { renderUnifiedDiff, getMediaCategory, renderMediaPreview } from './diff.js';
-import { openFilePathContextMenu } from './branches-commits.js';
+import { copyWithToast, joinRepoPath, openFilePathContextMenu, openSimpleContextMenu } from './branches-commits.js';
 import { runRevertAction } from './history-actions.js';
 import { openConflictModal } from './conflicts.js';
 import { refreshGitStatus, runCherryPickAction, runRebaseAction } from './stashes-sync.js';
@@ -262,13 +262,22 @@ function renderChangesList(status) {
   const allFiles = getUnifiedChangedFiles(status);
   const total = allFiles.length + conflicts.length;
 
-  // Prune excludedPaths to only paths currently in status
+  // Prune excludedPaths and selectedFilePaths to only paths currently in status
   const currentPaths = new Set();
   for (let i = 0; i < allFiles.length; i++) currentPaths.add(allFiles[i].path);
+  const allValidPaths = new Set(currentPaths);
+  for (let i = 0; i < conflicts.length; i++) allValidPaths.add(conflicts[i].path);
   for (const p of Array.from(gitState.excludedPaths)) {
     if (!currentPaths.has(p)) {
       gitState.excludedPaths.delete(p);
     }
+  }
+  if (!Array.isArray(gitState.selectedFilePaths)) {
+    gitState.selectedFilePaths = [];
+  }
+  gitState.selectedFilePaths = gitState.selectedFilePaths.filter((p) => allValidPaths.has(p));
+  if (gitState.selectedFilePaths.length === 0) {
+    gitState.fileSelectionAnchor = -1;
   }
 
   el.changesCount.textContent = total ? '(' + total + ')' : '';
@@ -318,6 +327,8 @@ function renderChangesList(status) {
 
   const frag = document.createDocumentFragment();
   const selectedPath = gitState.selectedFile ? gitState.selectedFile.path : null;
+  const selectedPathsSet = new Set(gitState.selectedFilePaths);
+  if (selectedPath) selectedPathsSet.add(selectedPath);
 
   if (conflicts.length) {
     const head = document.createElement('div');
@@ -332,7 +343,10 @@ function renderChangesList(status) {
 
     conflicts.forEach((item) => {
       const row = document.createElement('div');
-      row.className = 'git-item' + (selectedPath === item.path ? ' active' : '');
+      row.className =
+        'git-item' +
+        (selectedPath === item.path ? ' active' : '') +
+        (selectedPathsSet.has(item.path) ? ' selected' : '');
       row.dataset.path = item.path;
       row.dataset.staged = '0';
       row.dataset.untracked = item.untracked ? '1' : '0';
@@ -373,7 +387,10 @@ function renderChangesList(status) {
 
   filteredFiles.forEach((item) => {
     const row = document.createElement('div');
-    row.className = 'git-item changes-file-row' + (selectedPath === item.path ? ' active' : '');
+    row.className =
+      'git-item changes-file-row' +
+      (selectedPath === item.path ? ' active' : '') +
+      (selectedPathsSet.has(item.path) ? ' selected' : '');
     row.dataset.path = item.path;
     row.dataset.staged = item.staged ? '1' : '0';
     row.dataset.untracked = item.untracked ? '1' : '0';
@@ -456,7 +473,7 @@ function bindChangesListEvents() {
     }
     const row = target.closest('.git-item[data-path]');
     if (row) {
-      selectChangedFile(row.dataset.path, row.dataset.staged === '1', row.dataset.untracked === '1');
+      handleChangedFileRowClick(row, e);
     }
   });
 
@@ -466,8 +483,91 @@ function bindChangesListEvents() {
     const row = checkbox.closest('.changes-file-row[data-path]');
     if (!row) return;
     const filePath = row.dataset.path;
+    const isChecked = checkbox.checked;
+    const selectedPaths = Array.isArray(gitState.selectedFilePaths) ? gitState.selectedFilePaths : [];
+    const targetPaths =
+      selectedPaths.length > 1 && selectedPaths.includes(filePath)
+        ? selectedPaths
+        : [filePath];
+    applyFileInclusionChange(targetPaths, isChecked);
+  });
+
+  el.changesList.addEventListener('contextmenu', (e) => {
+    const row = e.target && e.target.closest('.changes-file-row[data-path]');
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const filePath = row.dataset.path;
+    const selectedPaths = Array.isArray(gitState.selectedFilePaths) ? gitState.selectedFilePaths : [];
+    if (selectedPaths.length > 1 && selectedPaths.includes(filePath)) {
+      openMultiFileContextMenu(e.clientX, e.clientY, selectedPaths);
+      return;
+    }
+    const rows = el.changesList ? Array.from(el.changesList.querySelectorAll('.git-item[data-path]')) : [];
+    gitState.selectedFilePaths = [filePath];
+    gitState.fileSelectionAnchor = rows.indexOf(row);
+    updateChangedFileRowSelection();
+    openFilePathContextMenu(e.clientX, e.clientY, filePath);
+  });
+}
+
+function handleChangedFileRowClick(row, e) {
+  const filePath = row.dataset.path;
+  const rows = el.changesList ? Array.from(el.changesList.querySelectorAll('.git-item[data-path]')) : [];
+  const idx = rows.indexOf(row);
+  if (!Array.isArray(gitState.selectedFilePaths)) {
+    gitState.selectedFilePaths = [];
+  }
+
+  if (e && e.shiftKey && gitState.fileSelectionAnchor >= 0 && idx >= 0) {
+    if (window.getSelection) {
+      const sel = window.getSelection();
+      if (sel && sel.removeAllRanges) sel.removeAllRanges();
+    }
+    const start = Math.min(gitState.fileSelectionAnchor, idx);
+    const end = Math.max(gitState.fileSelectionAnchor, idx);
+    gitState.selectedFilePaths = rows.slice(start, end + 1).map((r) => r.dataset.path);
+    selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
+  } else if (e && (e.metaKey || e.ctrlKey)) {
+    const exists = gitState.selectedFilePaths.includes(filePath);
+    if (exists) {
+      gitState.selectedFilePaths = gitState.selectedFilePaths.filter((p) => p !== filePath);
+    } else {
+      gitState.selectedFilePaths = [...gitState.selectedFilePaths, filePath];
+    }
+    gitState.fileSelectionAnchor = idx;
+    if (!exists) {
+      selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
+    } else if (gitState.selectedFilePaths.length > 0) {
+      const nextPath = gitState.selectedFilePaths[gitState.selectedFilePaths.length - 1];
+      const nextRow = rows.find((r) => r.dataset.path === nextPath);
+      if (nextRow) {
+        selectChangedFile(nextPath, nextRow.dataset.staged === '1', nextRow.dataset.untracked === '1');
+      } else {
+        updateChangedFileRowSelection();
+      }
+    } else {
+      clearSelectedFileDiff();
+      updateChangedFileRowSelection();
+    }
+  } else {
+    gitState.selectedFilePaths = [filePath];
+    gitState.fileSelectionAnchor = idx;
+    selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
+  }
+}
+
+function applyFileInclusionChange(filePaths, isChecked) {
+  const pathSet = new Set(filePaths);
+  const rows = el.changesList ? Array.from(el.changesList.querySelectorAll('.changes-file-row[data-path]')) : [];
+  const rowByPath = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    rowByPath.set(rows[i].dataset.path, rows[i]);
+  }
+
+  for (const filePath of pathSet) {
     const wasExcluded = gitState.excludedPaths.has(filePath);
-    if (checkbox.checked) {
+    if (isChecked) {
       if (wasExcluded) {
         gitState.excludedPaths.delete(filePath);
         changesCounts.included += 1;
@@ -478,47 +578,101 @@ function bindChangesListEvents() {
       changesCounts.excluded += 1;
       changesCounts.included = Math.max(0, changesCounts.included - 1);
     }
+    const row = rowByPath.get(filePath);
+    if (row) {
+      const cb = row.querySelector('.changes-file-checkbox');
+      if (cb) cb.checked = isChecked;
+    }
+  }
 
-    if (el.filterCountIncluded) el.filterCountIncluded.textContent = String(changesCounts.included);
-    if (el.filterCountExcluded) el.filterCountExcluded.textContent = String(changesCounts.excluded);
-    updateCommitButtonState(changesCounts.total, changesCounts.included);
+  if (el.filterCountIncluded) el.filterCountIncluded.textContent = String(changesCounts.included);
+  if (el.filterCountExcluded) el.filterCountExcluded.textContent = String(changesCounts.excluded);
+  updateCommitButtonState(changesCounts.total, changesCounts.included);
 
-    const f = gitState.changesFilter;
-    if (f.included || f.excluded) {
-      const isExcluded = !checkbox.checked;
-      const stillMatches = (f.included && !isExcluded) || (f.excluded && isExcluded);
-      if (!stillMatches) {
-        row.remove();
-        if (!el.changesList.querySelector('.git-item')) {
-          el.changesList.innerHTML = '<div class="git-empty">No files match current filter.</div>';
-        }
+  const f = gitState.changesFilter;
+  if (f.included || f.excluded) {
+    const isExcluded = !isChecked;
+    const stillMatches = (f.included && !isExcluded) || (f.excluded && isExcluded);
+    if (!stillMatches) {
+      for (const filePath of pathSet) {
+        const row = rowByPath.get(filePath);
+        if (row) row.remove();
+      }
+      if (el.changesList && !el.changesList.querySelector('.git-item')) {
+        el.changesList.innerHTML = '<div class="git-empty">No files match current filter.</div>';
       }
     }
+  }
+}
+
+function openMultiFileContextMenu(x, y, selectedPaths) {
+  const count = selectedPaths.length;
+  const rows = el.changesList ? Array.from(el.changesList.querySelectorAll('.changes-file-row[data-path]')) : [];
+  const rowByPath = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    rowByPath.set(rows[i].dataset.path, rows[i]);
+  }
+  const anyExcluded = selectedPaths.some((p) => gitState.excludedPaths.has(p));
+  const anyIncluded = selectedPaths.some((p) => !gitState.excludedPaths.has(p));
+  const absPaths = selectedPaths.map((p) => joinRepoPath(p)).join('\n');
+  const relPaths = selectedPaths.join('\n');
+
+  const items = [];
+  if (anyExcluded) {
+    items.push({
+      label: 'Include ' + count + ' Files in Commit',
+      onClick: () => applyFileInclusionChange(selectedPaths, true),
+    });
+  }
+  if (anyIncluded) {
+    items.push({
+      label: 'Exclude ' + count + ' Files from Commit',
+      onClick: () => applyFileInclusionChange(selectedPaths, false),
+    });
+  }
+  items.push({ sep: true });
+  items.push({
+    label: 'Discard ' + count + ' Files…',
+    danger: true,
+    onClick: () => {
+      const fileItems = selectedPaths.map((p) => {
+        const r = rowByPath.get(p);
+        return { path: p, untracked: r ? r.dataset.untracked === '1' : false };
+      });
+      discardMultipleFiles(fileItems);
+    },
+  });
+  items.push({ sep: true });
+  items.push({
+    label: 'Copy ' + count + ' File Paths',
+    onClick: () => copyWithToast(absPaths, 'Copied ' + count + ' file paths'),
+  });
+  items.push({
+    label: 'Copy ' + count + ' Relative File Paths',
+    onClick: () => copyWithToast(relPaths, 'Copied ' + count + ' relative file paths'),
   });
 
-  el.changesList.addEventListener('contextmenu', (e) => {
-    const row = e.target && e.target.closest('.changes-file-row[data-path]');
-    if (!row) return;
-    e.preventDefault();
-    e.stopPropagation();
-    openFilePathContextMenu(e.clientX, e.clientY, row.dataset.path);
-  });
+  openSimpleContextMenu(x, y, count + ' files selected', items);
+}
+
+function updateChangedFileRowSelection() {
+  if (!el.changesList) return;
+  const selectedSet = new Set(Array.isArray(gitState.selectedFilePaths) ? gitState.selectedFilePaths : []);
+  const activePath = gitState.selectedFile ? gitState.selectedFile.path : null;
+  const rows = el.changesList.querySelectorAll('.git-item[data-path]');
+  for (let i = 0; i < rows.length; i++) {
+    const p = rows[i].dataset.path;
+    rows[i].classList.toggle('selected', selectedSet.has(p));
+    rows[i].classList.toggle('active', activePath === p);
+  }
 }
 
 function updateActiveChangeRow(filePath) {
   if (!el.changesList) return;
-  const prevActive = el.changesList.querySelector('.git-item.active');
-  if (prevActive) {
-    if (prevActive.dataset.path === filePath) return;
-    prevActive.classList.remove('active');
+  if (!Array.isArray(gitState.selectedFilePaths) || gitState.selectedFilePaths.length === 0) {
+    gitState.selectedFilePaths = filePath ? [filePath] : [];
   }
-  const rows = el.changesList.querySelectorAll('.git-item[data-path]');
-  for (let i = 0; i < rows.length; i++) {
-    if (rows[i].dataset.path === filePath) {
-      rows[i].classList.add('active');
-      break;
-    }
-  }
+  updateChangedFileRowSelection();
 }
 
 async function selectChangedFile(filePath, staged, untracked) {
@@ -582,6 +736,30 @@ async function discardFile(filePath, untracked) {
     }
     await refreshGitStatus();
     showToast('Discarded changes in ' + filePath);
+  } catch (err) {
+    showToast('Error: ' + parseRustError(err).message);
+  }
+}
+
+async function discardMultipleFiles(fileItems) {
+  if (!fileItems || !fileItems.length) return;
+  if (!confirm('Discard changes to ' + fileItems.length + ' files?')) return;
+  try {
+    for (let i = 0; i < fileItems.length; i++) {
+      const item = fileItems[i];
+      await invoke('git_discard', {
+        repoPath: gitState.repoRoot,
+        filePath: item.path,
+        untracked: !!item.untracked,
+      });
+    }
+    const discardedSet = new Set(fileItems.map((item) => item.path));
+    if (gitState.selectedFile && discardedSet.has(gitState.selectedFile.path)) {
+      clearSelectedFileDiff();
+    }
+    gitState.selectedFilePaths = (gitState.selectedFilePaths || []).filter((p) => !discardedSet.has(p));
+    await refreshGitStatus();
+    showToast('Discarded changes in ' + fileItems.length + ' files');
   } catch (err) {
     showToast('Error: ' + parseRustError(err).message);
   }
