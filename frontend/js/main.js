@@ -20,6 +20,7 @@ import './searchable-select.js';
 import './events.js';
 import './ci.js';
 import { initSearchHandlers } from './search.js';
+import { initColumnResizers } from './resizer.js';
 import { openExploreStandalone } from './gh-explore.js';
 import { initAutoUpdater } from './updater.js';
 
@@ -34,6 +35,7 @@ if (standaloneWindow === 'pr') {
 
 applyTheme(appState.theme, { persist: false });
 initSearchHandlers();
+initColumnResizers();
 (async function init() {
   try {
     const state = await invoke('get_app_state');

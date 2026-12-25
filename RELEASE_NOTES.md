@@ -1,6 +1,7 @@
 # Release v1.1.15
 
 ## What's New
+- **Fixed Draggable Column Resizers**: Initialized `initColumnResizers()` during app startup in `frontend/js/main.js` so repository rail and workspace sidebar column dividers can be dragged to resize, double-clicked to reset, and restored from saved widths.
 - **Native Confirmation Dialogs**: Replaced browser `window.confirm` prompts with Tauri native confirmation dialogs (`confirmDialog` helper in `utils.js`, with automatic `window.confirm` fallback) across file discard, force push, conflict resolution, history actions, and repository removal flows.
 - Updated frontend unit tests for `events.js` and `menu-actions.js` to support async confirmation dialogs.
 
