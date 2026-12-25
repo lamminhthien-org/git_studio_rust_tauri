@@ -1,4 +1,4 @@
-import { escapeHtml, invoke, parseRustError, showToast } from './utils.js';
+import { confirmDialog, escapeHtml, invoke, parseRustError, showToast } from './utils.js';
 import { appState, getActiveRepo, gitState } from './state.js';
 import { el } from './dom.js';
 import { applyAppState } from './rail.js';
@@ -728,7 +728,7 @@ function clearSelectedFileDiff() {
 }
 
 async function discardFile(filePath, untracked) {
-  if (!confirm('Discard changes to ' + filePath + '?')) return;
+  if (!(await confirmDialog('Discard changes to ' + filePath + '?', { title: 'Discard Changes' }))) return;
   try {
     await invoke('git_discard', { repoPath: gitState.repoRoot, filePath, untracked });
     if (gitState.selectedFile && gitState.selectedFile.path === filePath) {
@@ -743,7 +743,7 @@ async function discardFile(filePath, untracked) {
 
 async function discardMultipleFiles(fileItems) {
   if (!fileItems || !fileItems.length) return;
-  if (!confirm('Discard changes to ' + fileItems.length + ' files?')) return;
+  if (!(await confirmDialog('Discard changes to ' + fileItems.length + ' files?', { title: 'Discard Changes' }))) return;
   try {
     for (let i = 0; i < fileItems.length; i++) {
       const item = fileItems[i];

@@ -1,4 +1,4 @@
-import { escapeHtml, invoke, parseRustError, showToast } from './utils.js';
+import { confirmDialog, escapeHtml, invoke, parseRustError, showToast } from './utils.js';
 import { gitState } from './state.js';
 import { el } from './dom.js';
 import { renderHistoryCommitDiff } from './diff.js';
@@ -297,7 +297,13 @@ function openResetToCommitModal(commit) {
     onConfirm: async () => {
       const checked = document.querySelector('input[name="histResetMode"]:checked');
       const mode = checked ? checked.value : 'mixed';
-      if (mode === 'hard' && !confirm('Hard reset to ' + commit.shortSha + '? All uncommitted and subsequent tracked changes will be permanently discarded.')) {
+      if (
+        mode === 'hard' &&
+        !(await confirmDialog(
+          'Hard reset to ' + commit.shortSha + '? All uncommitted and subsequent tracked changes will be permanently discarded.',
+          { title: 'Hard Reset' }
+        ))
+      ) {
         return;
       }
       await invoke('git_reset_to_commit', {
@@ -335,7 +341,12 @@ async function handleUndoCommit(commit) {
 
 async function handleCheckoutCommit(commit) {
   if (!commit) return;
-  if (!confirm('Checkout commit ' + commit.shortSha + ' (' + commit.subject + ')?\n\nThis will put the repository in a detached HEAD state.')) {
+  if (
+    !(await confirmDialog(
+      'Checkout commit ' + commit.shortSha + ' (' + commit.subject + ')?\n\nThis will put the repository in a detached HEAD state.',
+      { title: 'Checkout Commit' }
+    ))
+  ) {
     return;
   }
   try {
@@ -352,7 +363,7 @@ async function handleRevertSelectedCommits(commitsDisplayOrder) {
   const label = commitsDisplayOrder.length === 1
     ? commitsDisplayOrder[0].shortSha + ' (' + commitsDisplayOrder[0].subject + ')'
     : commitsDisplayOrder.length + ' selected commits';
-  if (!confirm('Revert changes in ' + label + '?')) return;
+  if (!(await confirmDialog('Revert changes in ' + label + '?', { title: 'Revert Commit' }))) return;
   await runRevertAction({
     shas: commitsDisplayOrder.map((c) => c.sha),
     action: 'revert',

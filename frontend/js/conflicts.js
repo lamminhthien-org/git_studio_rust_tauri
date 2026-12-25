@@ -1,4 +1,4 @@
-import { invoke, parseRustError, showToast } from './utils.js';
+import { confirmDialog, invoke, parseRustError, showToast } from './utils.js';
 import { gitState } from './state.js';
 import { el } from './dom.js';
 import { refreshGitStatus } from './stashes-sync.js';
@@ -143,9 +143,11 @@ function bindConflictFilesListEvents() {
     } else if (action === 'mark-resolved' && filePath) {
       resolveConflictStrategy(filePath, 'mark-resolved');
     } else if (action === 'mark-resolved-unverified' && filePath) {
-      if (window.confirm('Conflict markers could not be checked. Mark this file resolved anyway?')) {
-        resolveConflictStrategy(filePath, 'mark-resolved-allow-markers');
-      }
+      confirmDialog('Conflict markers could not be checked. Mark this file resolved anyway?', {
+        title: 'Mark Resolved',
+      }).then((confirmed) => {
+        if (confirmed) resolveConflictStrategy(filePath, 'mark-resolved-allow-markers');
+      });
     }
   });
 }

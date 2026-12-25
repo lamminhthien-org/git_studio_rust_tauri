@@ -9,7 +9,7 @@ import { getActiveRepo, gitState } from './state.js';
 import { reopenClosedTab } from './tabs.js';
 import { resetZoom, zoomIn, zoomOut } from './theme.js';
 import { openUpdaterModal } from './updater.js';
-import { invoke, openUrlInBrowser, parseRustError, showToast } from './utils.js';
+import { confirmDialog, invoke, openUrlInBrowser, parseRustError, showToast } from './utils.js';
 
 function clickIfPresent(selector) {
   const node = document.querySelector(selector);
@@ -322,13 +322,15 @@ export function handleMenuAction(action) {
         break;
       }
       const settings = loadSettings();
-      if (
-        settings.promptDiscardChanges !== false &&
-        !window.confirm(`Discard all changes in ${byPath.size} changed file(s)? This cannot be undone.`)
-      ) {
-        break;
-      }
       (async () => {
+        if (
+          settings.promptDiscardChanges !== false &&
+          !(await confirmDialog(`Discard all changes in ${byPath.size} changed file(s)? This cannot be undone.`, {
+            title: 'Discard All Changes',
+          }))
+        ) {
+          return;
+        }
         try {
           for (const [filePath, untracked] of byPath.entries()) {
             await invoke('git_discard', { repoPath: gitState.repoRoot, filePath, untracked });
@@ -348,19 +350,24 @@ export function handleMenuAction(action) {
         break;
       }
       const settings = loadSettings();
-      if (
-        settings.promptRemoveRepo !== false &&
-        !window.confirm(`Remove "${repo.name}" from Git Studio? (Files on disk are kept.)`)
-      ) {
-        break;
-      }
-      invoke('remove_repository', { repoId: repo.id })
-        .then(async (updated) => {
+      (async () => {
+        if (
+          settings.promptRemoveRepo !== false &&
+          !(await confirmDialog(`Remove "${repo.name}" from Git Studio? (Files on disk are kept.)`, {
+            title: 'Remove Repository',
+          }))
+        ) {
+          return;
+        }
+        try {
+          const updated = await invoke('remove_repository', { repoId: repo.id });
           applyAppState(updated);
           await syncActiveRepoView();
           showToast(`Removed ${repo.name} from list`);
-        })
-        .catch((e) => showToast('Remove repo failed: ' + parseRustError(e).message));
+        } catch (e) {
+          showToast('Remove repo failed: ' + parseRustError(e).message);
+        }
+      })();
       break;
     }
     case 'open-in-terminal':

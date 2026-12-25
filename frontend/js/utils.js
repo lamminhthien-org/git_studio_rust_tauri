@@ -19,6 +19,20 @@ function openFolderDialog(title) {
   });
 }
 
+async function confirmDialog(message, options = {}) {
+  const tauriConfirm = window.__TAURI__?.dialog?.confirm;
+  if (typeof tauriConfirm === 'function') {
+    const dialogOpts = {
+      title: options.title || 'Git Studio',
+      kind: options.kind || 'warning',
+    };
+    if (options.okLabel) dialogOpts.okLabel = options.okLabel;
+    if (options.cancelLabel) dialogOpts.cancelLabel = options.cancelLabel;
+    return Boolean(await tauriConfirm(message, dialogOpts));
+  }
+  return Boolean(window.confirm(message));
+}
+
 function openUrlInBrowser(url) {
   if (window.__TAURI__.opener && window.__TAURI__.opener.openUrl) {
     return window.__TAURI__.opener.openUrl(url);
@@ -77,4 +91,4 @@ async function runWithToast(fn, errorPrefix) {
   }
 }
 
-export { ZOOM_STEP, clampZoom, debounce, escapeHtml, invoke, openFolderDialog, openUrlInBrowser, parseRustError, runWithToast, showToast };
+export { ZOOM_STEP, clampZoom, confirmDialog, debounce, escapeHtml, invoke, openFolderDialog, openUrlInBrowser, parseRustError, runWithToast, showToast };

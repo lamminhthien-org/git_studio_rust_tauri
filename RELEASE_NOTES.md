@@ -1,6 +1,10 @@
-# Release v1.1.14
+# Release v1.1.15
 
 ## What's New
+- **Native Confirmation Dialogs**: Replaced browser `window.confirm` prompts with Tauri native confirmation dialogs (`confirmDialog` helper in `utils.js`, with automatic `window.confirm` fallback) across file discard, force push, conflict resolution, history actions, and repository removal flows.
+- Updated frontend unit tests for `events.js` and `menu-actions.js` to support async confirmation dialogs.
+
+## Included from 1.1.14
 - **Fixed Popout Repo Window Tab Mismatch**: Popped-out repository windows (`?window=repo&repoId=...`) now use isolated in-memory tab state instead of loading or overwriting the main window's `localStorage` tabs, ensuring the tab bar and content always match the popped-out repository when multiple tabs are open.
 - **Changes View Improvements**: Enhanced file changes selection and staging interactions with updated unit test coverage.
 - **Homebrew Release Asset Matching**: Improved Homebrew tap asset matching by glob and support for mismatched asset versions.

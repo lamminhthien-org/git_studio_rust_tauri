@@ -104,6 +104,7 @@ const mockReopenClosedTab = vi.fn();
 const mockEl = {};
 
 vi.mock('../js/utils.js', () => ({
+  confirmDialog: (msg) => Promise.resolve(Boolean(window.confirm(msg))),
   debounce: (fn) => fn,
   escapeHtml: (s) => String(s),
   invoke: (...args) => mockInvoke(...args),
@@ -1082,10 +1083,10 @@ describe('events.js', () => {
     mockEl.resolverSaveBtn.onclick();
     mockCountConflictMarkerLines.mockReturnValueOnce(2);
     window.confirm.mockReturnValueOnce(false);
-    mockEl.resolverSaveBtn.onclick();
+    await mockEl.resolverSaveBtn.onclick();
     mockCountConflictMarkerLines.mockReturnValueOnce(2);
     window.confirm.mockReturnValueOnce(true);
-    mockEl.resolverSaveBtn.onclick();
+    await mockEl.resolverSaveBtn.onclick();
     expect(mockResolveConflictStrategy).toHaveBeenCalledWith('a.js', 'content-allow-markers', 'abc');
 
     for (const op of ['rebase', 'merge', 'cherry-pick', 'revert', 'other']) {

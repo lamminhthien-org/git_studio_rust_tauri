@@ -79,6 +79,7 @@ vi.mock('../js/updater.js', () => ({
 }));
 
 vi.mock('../js/utils.js', () => ({
+  confirmDialog: (msg) => Promise.resolve(Boolean(window.confirm(msg))),
   invoke: (...args) => mockInvoke(...args),
   openUrlInBrowser: (...args) => mockOpenUrlInBrowser(...args),
   parseRustError: (...args) => mockParseRustError(...args),

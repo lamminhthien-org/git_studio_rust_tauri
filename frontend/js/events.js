@@ -1,4 +1,4 @@
-import { debounce, escapeHtml, invoke, openFolderDialog, openUrlInBrowser, parseRustError, showToast } from './utils.js';
+import { confirmDialog, debounce, escapeHtml, invoke, openFolderDialog, openUrlInBrowser, parseRustError, showToast } from './utils.js';
 import { appState, getActiveRepo, gitState } from './state.js';
 import { el } from './dom.js';
 import { closeThemeModal, openThemeModal, resetZoom, zoomIn, zoomOut } from './theme.js';
@@ -875,13 +875,14 @@ async function doPushOrPublish({ force = false } = {}) {
   const destination = (gitState.status && gitState.status.upstream) || ('origin/' + branchName);
   if (
     isForce &&
-    !confirm(
+    !(await confirmDialog(
       'Force push "' +
         branchName +
         '" to "' +
         destination +
-        '"?\n\nThis uses a lease-protected push and will be rejected if the remote branch changed since it was last fetched.'
-    )
+        '"?\n\nThis uses a lease-protected push and will be rejected if the remote branch changed since it was last fetched.',
+      { title: 'Force Push' }
+    ))
   ) {
     return;
   }
@@ -1149,14 +1150,15 @@ el.resolverUseOursBtn.onclick = () => {
 el.resolverUseTheirsBtn.onclick = () => {
   if (gitState.conflictModal.editingFile) withLoading(el.resolverUseTheirsBtn, () => resolveConflictStrategy(gitState.conflictModal.editingFile, 'theirs'));
 };
-el.resolverSaveBtn.onclick = () => {
+el.resolverSaveBtn.onclick = async () => {
   if (gitState.conflictModal.editingFile) {
     const content = el.resolverTextarea.value;
     const markerCount = countConflictMarkerLines(content);
     let strategy = 'content';
     if (markerCount > 0) {
-      const confirmed = window.confirm(
-        markerCount + ' conflict marker line(s) remain. Save and mark this file resolved anyway?'
+      const confirmed = await confirmDialog(
+        markerCount + ' conflict marker line(s) remain. Save and mark this file resolved anyway?',
+        { title: 'Conflict Markers Remain' }
       );
       if (!confirmed) return;
       strategy = 'content-allow-markers';
