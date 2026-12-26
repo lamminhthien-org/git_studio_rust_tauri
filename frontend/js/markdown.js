@@ -1,5 +1,19 @@
+/**
+ * @module markdown
+ * Safe, zero-dependency Markdown renderer for GitHub Pull Request descriptions and comments.
+ * Validates all links/images via `URL` to prevent `javascript:` XSS injection.
+ *
+ * @example
+ * import { renderPrBody, renderMdInline } from './markdown.js';
+ * container.innerHTML = renderPrBody(pr.body);
+ */
 import { escapeHtml } from './utils.js';
 
+/**
+ * Checks whether a URL uses an allowed `http:` or `https:` protocol.
+ * @param {string} url - Candidate URL string.
+ * @returns {boolean} `true` if the URL is a valid HTTP(S) URL.
+ */
 function isSafeHttpUrl(url) {
   try {
     const parsed = new URL(url);

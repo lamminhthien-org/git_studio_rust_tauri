@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const openPrDetailMock = vi.fn();
+const mountPrDetailToModalMock = vi.fn();
 const prUIMock = { modal: null };
 
 vi.mock('../js/pull-requests.js', () => ({
   openPrDetail: (...args) => openPrDetailMock(...args),
+  mountPrDetailToModal: (...args) => mountPrDetailToModalMock(...args),
   get prUI() {
     return prUIMock;
   },

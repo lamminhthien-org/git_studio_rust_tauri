@@ -1,3 +1,15 @@
+//! Git domain module for Git Studio.
+//!
+//! Organizes all Git CLI operations into focused submodules (`exec`, `status`,
+//! `branches`, `commits`, `history`, `remote`, `stash`, `config`, `search`) and
+//! re-exports every public / `pub(crate)` item so callers can use `crate::git::*`.
+//!
+//! # Usage
+//! ```ignore
+//! use crate::git::{get_git_status, stage_files};
+//! let status = get_git_status("/path/to/repo")?;
+//! ```
+
 mod branches;
 mod commits;
 mod config;

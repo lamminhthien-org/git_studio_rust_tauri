@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   ZOOM_STEP,
   clampZoom,
+  confirmDialog,
   debounce,
   escapeHtml,
   invoke,
@@ -59,6 +60,40 @@ describe('utils', () => {
         title: 'Select Repo',
       });
       expect(result).toBe('/tmp/repo');
+    });
+  });
+
+  describe('confirmDialog', () => {
+    it('uses Tauri dialog.confirm with default and custom options', async () => {
+      window.__TAURI__.dialog.confirm = vi.fn().mockResolvedValue(true);
+      const ok = await confirmDialog('Proceed?');
+      expect(window.__TAURI__.dialog.confirm).toHaveBeenCalledWith('Proceed?', {
+        title: 'Git Studio',
+        kind: 'warning',
+      });
+      expect(ok).toBe(true);
+
+      window.__TAURI__.dialog.confirm.mockResolvedValue(false);
+      const custom = await confirmDialog('Delete?', {
+        title: 'Confirm',
+        kind: 'error',
+        okLabel: 'Yes',
+        cancelLabel: 'No',
+      });
+      expect(window.__TAURI__.dialog.confirm).toHaveBeenCalledWith('Delete?', {
+        title: 'Confirm',
+        kind: 'error',
+        okLabel: 'Yes',
+        cancelLabel: 'No',
+      });
+      expect(custom).toBe(false);
+    });
+
+    it('falls back to window.confirm when Tauri confirm is unavailable', async () => {
+      delete window.__TAURI__.dialog.confirm;
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      expect(await confirmDialog('Fallback?')).toBe(true);
+      expect(confirmSpy).toHaveBeenCalledWith('Fallback?');
     });
   });
 

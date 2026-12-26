@@ -82,6 +82,32 @@ describe('resizer', () => {
     expect(document.documentElement.style.getPropertyValue('--git-sidebar-width')).toBe('410px');
   });
 
+  it('falls back to CSS variable and stored/default width when sibling rect width is 0', () => {
+    createLayoutDom();
+    const handle = document.querySelector('[data-resizer="repo-rail"]');
+    const rail = document.querySelector('.repo-rail');
+    vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ width: 0 });
+
+    initColumnResizers();
+
+    // Fallback to inline CSS var
+    document.documentElement.style.setProperty('--repo-rail-width', '280px');
+    handle.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 280, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 300, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mouseup', { clientX: 300, bubbles: true }));
+    expect(document.documentElement.style.getPropertyValue('--repo-rail-width')).toBe('300px');
+
+    // Fallback to stored/default width when CSS var is cleared
+    document.documentElement.style.removeProperty('--repo-rail-width');
+    localStorage.clear();
+    handle.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 200, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 210, bubbles: true }));
+    document.dispatchEvent(new MouseEvent('mouseup', { clientX: 210, bubbles: true }));
+    expect(document.documentElement.style.getPropertyValue('--repo-rail-width')).toBe(
+      `${COLUMN_CONFIGS['repo-rail'].defaultWidth + 10}px`
+    );
+  });
+
   it('resizes repo-rail via mouse drag, toggles active classes, and persists on mouseup', () => {
     createLayoutDom();
     const rail = document.querySelector('.repo-rail');

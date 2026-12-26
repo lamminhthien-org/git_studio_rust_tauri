@@ -1,5 +1,22 @@
+/**
+ * @module utils
+ * Shared frontend utilities: Tauri IPC `invoke` wrapper, debouncing, native dialogs,
+ * HTML escaping, toast notifications, structured Rust error parsing, and zoom clamping.
+ *
+ * @example
+ * import { invoke, showToast, runWithToast } from './utils.js';
+ * await runWithToast(() => invoke('git_fetch', { repoRoot }), 'Fetched!');
+ */
 const { invoke } = window.__TAURI__.core;
 
+/**
+ * Creates a debounced wrapper that delays invoking `fn` until `ms` milliseconds
+ * have elapsed since the last call.
+ *
+ * @param {Function} fn - Callback to debounce.
+ * @param {number} ms - Delay in milliseconds.
+ * @returns {Function} Debounced function preserving `this` and arguments.
+ */
 function debounce(fn, ms) {
   let timer = null;
   return function (...args) {

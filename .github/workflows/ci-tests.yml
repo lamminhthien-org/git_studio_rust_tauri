@@ -68,8 +68,10 @@ jobs:
           set -o pipefail
           npm run test:be:cov | tee be-coverage.txt
 
-      - name: Build Combined Coverage Landing Page
-        run: node scripts/build-coverage-index.mjs
+      - name: Build Combined Coverage & Docs Portal
+        run: |
+          node scripts/build-docs-site.mjs
+          node scripts/build-coverage-index.mjs
 
       - name: Publish Step Summary
         if: always()

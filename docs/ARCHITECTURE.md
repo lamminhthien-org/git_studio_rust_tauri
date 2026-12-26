@@ -131,5 +131,14 @@ All public and `pub(crate)` items are re-exported from `git/mod.rs` so callers u
 | `npm run test:fe` | Run frontend Vitest unit tests (`frontend/tests/`, 29 files) |
 | `npm run test:be` | Run Rust backend `cargo test` (`src-tauri/`, 70 tests) |
 | `npm test` | Run both frontend and backend test suites |
-| `npm run test:cov` | Generate combined frontend + backend coverage report in `coverage/` |
+| `npm run test:cov` | Generate combined frontend + backend coverage report & docs portal in `coverage/` |
+| `npm run docs:build` | Build the static Architecture & Code Documentation site (`coverage/docs/index.html`) |
 | `npm run build` | Build production Tauri bundle |
+
+---
+
+## 5. Documentation Conventions & GitHub Pages
+
+- **Frontend (`frontend/js/*.js`)**: Use JSDoc (`/** @module ... */`, `@param`, `@returns`, `@example`) on modules and exported functions.
+- **Backend (`src-tauri/src/**/*.rs`)**: Use Rustdoc (`//!` module-level docs and `///` item-level docs with `# Usage` examples).
+- **GitHub Pages Portal**: On every push to `main`, `.github/workflows/ci-tests.yml` runs unit tests, E2E tests, builds `coverage/docs/index.html` via `scripts/build-docs-site.mjs`, generates `coverage/index.html`, and deploys the entire `coverage/` directory to GitHub Pages.

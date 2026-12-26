@@ -1,3 +1,14 @@
+//! Git Studio Tauri v2 backend library.
+//!
+//! Exposes all `#[tauri::command]` IPC endpoints consumed by the Vanilla ES Module
+//! frontend (`frontend/js/`), manages native macOS windows, menus, filesystem
+//! watchers, GitHub REST APIs, and local state persistence.
+//!
+//! # IPC Contract
+//! Every command returns `Result<T, String>` where `T: serde::Serialize`.
+//! Git conflict errors are JSON-serialized `git::GitErrorPayload` strings so the
+//! frontend can parse them via `parseRustError()` and open the conflict resolver.
+
 mod external;
 mod git;
 mod github;

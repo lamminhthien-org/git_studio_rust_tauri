@@ -31,6 +31,10 @@ const html = `<!doctype html>
   <h1>Git Studio — Test Coverage Reports</h1>
   <div class="meta">Ref: <code>${ref}</code> · Commit: <code>${sha}</code> · Generated: ${generatedAt}</div>
   <div class="grid">
+    <a class="card" href="./docs/index.html">
+      <h2>Architecture &amp; Code Docs</h2>
+      <p>Interactive system architecture diagrams, IPC flow, and searchable module explorer.</p>
+    </a>
     <a class="card" href="./frontend/index.html">
       <h2>Frontend Coverage (Vitest / V8)</h2>
       <p>HTML coverage report for all ES modules in <code>frontend/js/</code>.</p>

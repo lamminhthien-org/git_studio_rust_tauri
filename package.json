@@ -24,7 +24,8 @@
     "test:be": "cd src-tauri && cargo test",
     "test:be:cov": "cd src-tauri && cargo llvm-cov --lib --html --output-dir ../coverage/backend --ignore-filename-regex '(main|menu|updater)\\.rs' && cargo llvm-cov --lib --summary-only --ignore-filename-regex '(main|menu|updater)\\.rs'",
     "test": "npm run test:fe && npm run test:be",
-    "test:cov": "npm run test:fe:cov && npm run test:be:cov && node scripts/build-coverage-index.mjs",
+    "docs:build": "node scripts/build-docs-site.mjs",
+    "test:cov": "npm run test:fe:cov && npm run test:be:cov && npm run docs:build && node scripts/build-coverage-index.mjs",
     "test:e2e": "playwright test",
     "test:e2e:collect-videos": "node scripts/collect-e2e-videos.mjs",
     "test:e2e:demo": "node scripts/build-e2e-demo.mjs"

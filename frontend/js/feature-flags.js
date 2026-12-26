@@ -1,5 +1,15 @@
+/**
+ * @module feature-flags
+ * Persistent feature-flag registry backed by `localStorage`.
+ * Dispatches a `git-studio:feature-flag-changed` CustomEvent on `window` whenever a flag toggles.
+ *
+ * @example
+ * import { isFeatureEnabled, setFeatureEnabled } from './feature-flags.js';
+ * if (isFeatureEnabled('tabs')) openRepoTab(repo);
+ */
 const FEATURE_FLAGS_STORAGE_KEY = 'git-studio-feature-flags';
 
+/** @type {Array<{id: string, name: string, description: string, defaultValue: boolean}>} */
 export const FEATURE_FLAGS = [
   {
     id: 'tabs',
