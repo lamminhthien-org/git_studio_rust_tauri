@@ -1,6 +1,10 @@
-# Release v1.1.15
+# Release v1.1.16
 
 ## What's New
+- **Disabled Native WebView Context Menu**: Suppressed the default browser right-click menu (which showed the "Reload" button) across non-editable UI elements while preserving native Cut/Copy/Paste on inputs and textareas and keeping all custom Git Studio context menus intact.
+- Added frontend unit test coverage in `frontend/tests/events.test.js`.
+
+## Included from 1.1.15
 - **Fixed Draggable Column Resizers**: Initialized `initColumnResizers()` during app startup in `frontend/js/main.js` so repository rail and workspace sidebar column dividers can be dragged to resize, double-clicked to reset, and restored from saved widths.
 - **Native Confirmation Dialogs**: Replaced browser `window.confirm` prompts with Tauri native confirmation dialogs (`confirmDialog` helper in `utils.js`, with automatic `window.confirm` fallback) across file discard, force push, conflict resolution, history actions, and repository removal flows.
 - Updated frontend unit tests for `events.js` and `menu-actions.js` to support async confirmation dialogs.

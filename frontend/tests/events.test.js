@@ -1596,4 +1596,26 @@ describe('events.js', () => {
     await import('../js/events.js');
     document.getElementById('gitCoAuthorsInput').onfocus();
   });
+
+  it('prevents native browser contextmenu on non-editable elements but allows it on inputs/textareas', async () => {
+    await import('../js/events.js');
+
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    const divEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    div.dispatchEvent(divEvent);
+    expect(divEvent.defaultPrevented).toBe(true);
+
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    const inputEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    input.dispatchEvent(inputEvent);
+    expect(inputEvent.defaultPrevented).toBe(false);
+
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    const textareaEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    textarea.dispatchEvent(textareaEvent);
+    expect(textareaEvent.defaultPrevented).toBe(false);
+  });
 });

@@ -1212,6 +1212,16 @@ document.addEventListener('click', (e) => {
     closeCommitContextMenu();
   }
 });
+document.addEventListener('contextmenu', (e) => {
+  const target = e.target;
+  if (
+    target instanceof HTMLElement &&
+    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+  ) {
+    return;
+  }
+  e.preventDefault();
+});
 window.addEventListener('blur', closeCommitContextMenu);
 window.addEventListener('resize', closeCommitContextMenu);
 el.commitsList.addEventListener('scroll', closeCommitContextMenu);
