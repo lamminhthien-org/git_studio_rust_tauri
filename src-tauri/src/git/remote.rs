@@ -1,12 +1,29 @@
 use super::config::set_repo_identity;
-use super::exec::parse_git_config_regexp;
+use super::exec::{get_git_dir, parse_git_config_regexp};
 use super::{get_status, resolve_repo_root, run_git, GitRunOptions};
 use crate::store::{load_state, now_iso, save_state, GitHubAccount, SavedRepo};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
+
+const CREDS_CACHE_TTL: Duration = Duration::from_secs(15);
+
+type CredsCacheKey = (PathBuf, Option<String>);
+type CredsCacheValue = (Instant, Option<SystemTime>, GitCredentialsStatus);
+
+static CREDS_STATUS_CACHE: OnceLock<RwLock<HashMap<CredsCacheKey, CredsCacheValue>>> =
+    OnceLock::new();
+
+fn git_config_mtime(repo_root: &Path) -> Option<SystemTime> {
+    let git_dir = get_git_dir(repo_root).ok()?;
+    fs::metadata(git_dir.join("config"))
+        .ok()
+        .and_then(|m| m.modified().ok())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,6 +111,18 @@ pub fn get_credentials_status(
     repo_root: &Path,
     account_id: Option<&str>,
 ) -> Result<GitCredentialsStatus, String> {
+    let cache = CREDS_STATUS_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    let key: CredsCacheKey = (repo_root.to_path_buf(), account_id.map(str::to_string));
+    let current_mtime = git_config_mtime(repo_root);
+
+    if let Ok(guard) = cache.read() {
+        if let Some((ts, cached_mtime, cached_status)) = guard.get(&key) {
+            if ts.elapsed() < CREDS_CACHE_TTL && *cached_mtime == current_mtime {
+                return Ok(cached_status.clone());
+            }
+        }
+    }
+
     let entries = run_git(
         &[
             "config",
@@ -116,13 +145,19 @@ pub fn get_credentials_status(
         None
     };
 
-    Ok(GitCredentialsStatus {
+    let status = GitCredentialsStatus {
         user_name,
         user_email,
         credential_helper,
         remotes,
         bound_account,
-    })
+    };
+
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(key, (Instant::now(), current_mtime, status.clone()));
+    }
+
+    Ok(status)
 }
 
 

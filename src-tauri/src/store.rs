@@ -12,6 +12,7 @@ const KEYCHAIN_SERVICE: &str = "com.gitstudio.mac.github";
 static STATE_CACHE: OnceLock<RwLock<Option<AppStateData>>> = OnceLock::new();
 static STATE_FILE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static TOKEN_CACHE: OnceLock<RwLock<HashMap<String, Option<String>>>> = OnceLock::new();
+static TOKEN_LOOKUP_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn state_cache() -> &'static RwLock<Option<AppStateData>> {
@@ -24,6 +25,10 @@ fn state_file_lock() -> &'static Mutex<()> {
 
 fn token_cache() -> &'static RwLock<HashMap<String, Option<String>>> {
     TOKEN_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn token_lookup_lock() -> &'static Mutex<()> {
+    TOKEN_LOOKUP_LOCK.get_or_init(|| Mutex::new(()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,6 +175,24 @@ pub fn save_state(state: &AppStateData) -> Result<(), String> {
     Ok(())
 }
 
+/// Immediately updates the in-memory state cache and persists to disk on a background thread
+/// so rapid UI updates (e.g. zoom/theme changes) never block the main/IPC thread.
+pub fn save_state_async(state: AppStateData) {
+    *state_cache().write().unwrap_or_else(|e| e.into_inner()) = Some(state.clone());
+    let Ok(path) = state_file_path() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _guard = state_file_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let latest = state_cache()
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or(state);
+        let _ = save_state_to_path(&path, &latest);
+    });
+}
+
 pub fn now_iso() -> String {
     Utc::now().to_rfc3339()
 }
@@ -201,6 +224,18 @@ pub fn store_token(account_id: &str, token: &str) -> Result<(), String> {
 
 /// Retrieve a GitHub token from the macOS Keychain (with in-memory cache).
 pub fn get_token(account_id: &str) -> Result<String, String> {
+    if let Some(cached) = token_cache()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(account_id)
+    {
+        return match cached {
+            Some(tok) => Ok(tok.clone()),
+            None => Err("Token not found in macOS Keychain.".to_string()),
+        };
+    }
+
+    let _lookup_guard = token_lookup_lock().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(cached) = token_cache()
         .read()
         .unwrap_or_else(|e| e.into_inner())

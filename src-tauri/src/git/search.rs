@@ -1,9 +1,38 @@
 use super::{git_command, run_git_bounded};
 use base64::Engine as _;
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 const MAX_MEDIA_PREVIEW_BYTES: usize = 25 * 1024 * 1024;
+const GREP_MAX_BYTES: usize = 4 * 1024 * 1024;
+const MAX_SEARCH_LINE_CHARS: usize = 500;
+
+fn truncate_search_line(text: &str) -> String {
+    let mut chars = text.chars();
+    let prefix: String = chars.by_ref().take(MAX_SEARCH_LINE_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{prefix}...")
+    } else {
+        prefix
+    }
+}
+
+fn git_blob_size(repo_path: &Path, spec: &str, rev: &str, label: &str) -> Result<usize, String> {
+    let output = git_command(Some(repo_path))
+        .args(["cat-file", "-s", spec])
+        .output()
+        .map_err(|e| format!("Failed to check {label} size in git: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Could not load {label} at {rev}: {}", stderr.trim()));
+    }
+    let size_str = String::from_utf8_lossy(&output.stdout);
+    size_str
+        .trim()
+        .parse::<usize>()
+        .map_err(|e| format!("Failed to parse {label} size from git: {e}"))
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +85,13 @@ pub fn read_media_preview(
 
     let bytes = if let Some(r) = rev {
         let spec = format!("{r}:{file_path}");
+        let blob_size = git_blob_size(repo_path, &spec, r, "media")?;
+        if blob_size > MAX_MEDIA_PREVIEW_BYTES {
+            return Err(format!(
+                "Media file is too large to preview ({:.1} MB, max 25 MB).",
+                blob_size as f64 / (1024.0 * 1024.0)
+            ));
+        }
         let output = git_command(Some(repo_path))
             .args(["show", &spec])
             .output()
@@ -262,7 +298,7 @@ pub fn search_repo_code(
     }
 
     let repo_root = Path::new(repo_path);
-    let mut args = vec!["grep", "-n", "-I", "--no-color", "-C", "2"];
+    let mut args = vec!["grep", "-n", "-I", "--no-color", "-C", "2", "--max-count=50"];
     if !case_sensitive {
         args.push("-i");
     }
@@ -274,15 +310,10 @@ pub fn search_repo_code(
     args.push("-e");
     args.push(trimmed_query);
 
-    let mut cmd = git_command(Some(repo_root));
-    cmd.args(&args);
-    let output = cmd
-        .output()
-        .map_err(|e| format!("Failed to run git grep: {e}"))?;
-
-    // git grep returns exit code 1 when there are no matches
-    if !output.status.success() {
-        if output.status.code() == Some(1) && output.stderr.is_empty() {
+    let bounded = match run_git_bounded(repo_root, &args, GREP_MAX_BYTES) {
+        Ok(out) => out,
+        // git grep returns exit code 1 with empty stdout/stderr when there are no matches
+        Err(err) if err == "git grep failed" => {
             return Ok(CodeSearchResponse {
                 files: Vec::new(),
                 total_files: 0,
@@ -291,25 +322,22 @@ pub fn search_repo_code(
                 truncated: false,
             });
         }
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            "git grep failed".to_string()
-        } else {
-            stderr
-        });
-    }
+        Err(err) => return Err(err),
+    };
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stdout = bounded.stdout;
     let file_limit = max_files.unwrap_or(100).clamp(1, 500);
 
     let mut files: Vec<CodeSearchFileResult> = Vec::new();
+    let mut file_indices: HashMap<String, usize> = HashMap::new();
     let mut current_block: Vec<CodeSearchLine> = Vec::new();
     let mut current_path: Option<String> = None;
     let mut total_matches = 0usize;
-    let mut seen_paths = std::collections::HashSet::new();
-    let mut truncated = false;
+    let mut seen_paths = HashSet::new();
+    let mut truncated = bounded.truncated;
 
     let flush_block = |files: &mut Vec<CodeSearchFileResult>,
+                       file_indices: &mut HashMap<String, usize>,
                        current_path: &Option<String>,
                        current_block: &mut Vec<CodeSearchLine>| {
         if current_block.is_empty() {
@@ -317,12 +345,20 @@ pub fn search_repo_code(
         }
         if let Some(path) = current_path {
             let block_matches = current_block.iter().filter(|l| l.is_match).count();
-            if let Some(existing) = files.iter_mut().find(|f| &f.path == path) {
+            if let Some(last) = files.last_mut().filter(|f| &f.path == path) {
+                last.match_count += block_matches;
+                last.blocks.push(CodeSearchMatchBlock {
+                    lines: std::mem::take(current_block),
+                });
+            } else if let Some(&idx) = file_indices.get(path) {
+                let existing = &mut files[idx];
                 existing.match_count += block_matches;
                 existing.blocks.push(CodeSearchMatchBlock {
                     lines: std::mem::take(current_block),
                 });
             } else {
+                let idx = files.len();
+                file_indices.insert(path.clone(), idx);
                 files.push(CodeSearchFileResult {
                     path: path.clone(),
                     language: detect_language_from_path(path).to_string(),
@@ -339,7 +375,7 @@ pub fn search_repo_code(
 
     for raw_line in stdout.lines() {
         if raw_line == "--" {
-            flush_block(&mut files, &current_path, &mut current_block);
+            flush_block(&mut files, &mut file_indices, &current_path, &mut current_block);
             continue;
         }
         if let Some((path, line_num, text, is_match)) = parse_grep_line(raw_line) {
@@ -354,17 +390,17 @@ pub fn search_repo_code(
                 seen_paths.insert(path.to_string());
             }
             if current_path.as_deref() != Some(path) {
-                flush_block(&mut files, &current_path, &mut current_block);
+                flush_block(&mut files, &mut file_indices, &current_path, &mut current_block);
                 current_path = Some(path.to_string());
             }
             current_block.push(CodeSearchLine {
                 line_number: line_num,
-                text: text.to_string(),
+                text: truncate_search_line(text),
                 is_match,
             });
         }
     }
-    flush_block(&mut files, &current_path, &mut current_block);
+    flush_block(&mut files, &mut file_indices, &current_path, &mut current_block);
 
     Ok(CodeSearchResponse {
         total_files: seen_paths.len(),
@@ -417,6 +453,10 @@ pub fn read_file_lines(
 ) -> Result<FileLinesResponse, String> {
     let bytes = if let Some(r) = rev.filter(|s| !s.trim().is_empty()) {
         let spec = format!("{r}:{file_path}");
+        let blob_size = git_blob_size(repo_path, &spec, r, "file")?;
+        if blob_size > MAX_FILE_LINES_BYTES {
+            return Err("File is too large to expand context.".to_string());
+        }
         let output = git_command(Some(repo_path))
             .args(["show", &spec])
             .output()

@@ -1,6 +1,17 @@
-# Release v1.1.16
+# Release v1.1.17
 
 ## What's New
+- **Backend Performance Optimizations for Older & Mid-Range Hardware**: Tuned the Rust/Tauri backend for smooth responsiveness on dual-core Intel Macs (2017–2018) and mid-range Windows notebooks (2018–2019, 8GB RAM) on large repositories:
+  - **Bounded Code Search (`git grep`)**: Capped output at 4 MiB with `--max-count=50`, UTF-8 safe line truncation (500 chars) to prevent minified JS/JSON files from spiking RAM/IPC payloads, and replaced O(N²) file lookup with O(1) lookup.
+  - **Pre-Check Blob Sizes**: Checked blob sizes with `git cat-file -s` before running `git show` in media previews and file line readers.
+  - **Windows Process & PATH Fixes**: Added `CREATE_NO_WINDOW` (`0x08000000`) to `git` subprocess spawns on Windows and fixed `enhanced_path()` separator handling.
+  - **Hot-Path Metadata Caching**: Added TTL caching for `resolve_repo_root`, `get_git_dir`, and `.git/config`-mtime-aware caching for `get_credentials_status`, reducing warm status refreshes from 4 sequential `git` spawns down to 1.
+  - **Selective OS File Watching**: Replaced blind recursive root watching with selective directory watches that skip heavy directories (`node_modules`, `target`, `dist`, `.git/objects`, etc.) at the OS level while keeping `.git` and `.git/refs` watched.
+  - **Non-Blocking State & Async SSH Scan**: Added `save_state_async` for rapid UI theme/zoom updates, deduplicated cold-start Keychain token lookups, and made `github_list_ssh_keys` async with a 256-byte header read cap.
+  - **Pull Requests Memory & Caching**: Cached `resolve_target` remotes (30s), repo merge settings (5m), and decoded `file_lines` (5m), and capped per-file PR `patch` payloads at 200 KB with `patchTruncated` flags.
+- **Backend Performance Benchmark Suite**: Added an opt-in release benchmark (`src-tauri/src/perf_tests.rs`) generating a synthetic large repository (2,500 files, 5,000 commits, 200 branches, 1,200 untracked files) to measure backend latency and IPC payload sizes.
+
+## Included from 1.1.16
 - **Disabled Native WebView Context Menu**: Suppressed the default browser right-click menu (which showed the "Reload" button) across non-editable UI elements while preserving native Cut/Copy/Paste on inputs and textareas and keeping all custom Git Studio context menus intact.
 - Added frontend unit test coverage in `frontend/tests/events.test.js`.
 

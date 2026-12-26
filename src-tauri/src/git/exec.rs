@@ -1,12 +1,16 @@
 use super::{GitCommandOutput, GitRunOptions};
 use crate::store::{get_token, load_state};
+use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 pub(super) const DIFF_MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -14,18 +18,34 @@ pub(super) const STATUS_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const MAX_UNTRACKED_FILES: usize = 1500;
 pub(super) const MAX_MULTI_COMMIT_SHAS: usize = 50;
 const STDERR_CAP_BYTES: usize = 64 * 1024;
+const METADATA_CACHE_TTL: Duration = Duration::from_secs(30);
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 static ENHANCED_PATH: OnceLock<String> = OnceLock::new();
+static REPO_ROOT_CACHE: OnceLock<RwLock<HashMap<String, (Instant, String)>>> = OnceLock::new();
+static GIT_DIR_CACHE: OnceLock<RwLock<HashMap<PathBuf, (Instant, PathBuf)>>> = OnceLock::new();
 
 pub(crate) fn enhanced_path() -> &'static str {
     ENHANCED_PATH.get_or_init(|| {
         let current_path = std::env::var("PATH").unwrap_or_default();
-        format!("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:{current_path}")
+        #[cfg(windows)]
+        {
+            current_path
+        }
+        #[cfg(not(windows))]
+        {
+            format!("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:{current_path}")
+        }
     })
 }
 
 pub(crate) fn git_command(repo_root: Option<&Path>) -> Command {
     let mut cmd = Command::new("git");
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     if let Some(root) = repo_root {
         cmd.current_dir(root);
     }
@@ -118,11 +138,7 @@ pub fn run_git(
     cwd: &Path,
     opts: &GitRunOptions,
 ) -> Result<(String, String), String> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(cwd);
-
-    // Ensure macOS Homebrew paths are available even when launched from Finder/Dock
-    cmd.env("PATH", enhanced_path());
+    let mut cmd = git_command(Some(cwd));
 
     if opts.skip_husky {
         cmd.env("HUSKY", "0");
@@ -183,9 +199,7 @@ pub fn run_git_bounded(
     args: &[&str],
     max_bytes: usize,
 ) -> Result<GitCommandOutput, String> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(repo_root);
-    cmd.env("PATH", enhanced_path());
+    let mut cmd = git_command(Some(repo_root));
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
     cmd.args(args);
@@ -311,20 +325,51 @@ pub fn resolve_repo_root(dir_path: &str) -> Result<String, String> {
     if !target.exists() || !target.is_dir() {
         return Err(format!("Directory not found: {dir_path}"));
     }
+
+    let cache = REPO_ROOT_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some((ts, cached)) = guard.get(dir_path) {
+            if ts.elapsed() < METADATA_CACHE_TTL && Path::new(cached).exists() {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
     let (stdout, _) = run_git(&["rev-parse", "--show-toplevel"], target, &GitRunOptions::default())
         .map_err(|_| "Selected folder is not inside a Git repository.".to_string())?;
-    Ok(stdout.trim().to_string())
+    let root = stdout.trim().to_string();
+
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(dir_path.to_string(), (Instant::now(), root.clone()));
+    }
+
+    Ok(root)
 }
 
 pub(super) fn get_git_dir(repo_root: &Path) -> Result<PathBuf, String> {
+    let cache = GIT_DIR_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some((ts, cached)) = guard.get(repo_root) {
+            if ts.elapsed() < METADATA_CACHE_TTL && cached.exists() {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
     let (stdout, _) = run_git(&["rev-parse", "--git-dir"], repo_root, &GitRunOptions::default())?;
     let raw = stdout.trim();
     let p = Path::new(raw);
-    if p.is_absolute() {
-        Ok(p.to_path_buf())
+    let resolved = if p.is_absolute() {
+        p.to_path_buf()
     } else {
-        Ok(repo_root.join(p))
+        repo_root.join(p)
+    };
+
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(repo_root.to_path_buf(), (Instant::now(), resolved.clone()));
     }
+
+    Ok(resolved)
 }
 
 

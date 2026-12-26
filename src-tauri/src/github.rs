@@ -427,9 +427,13 @@ pub fn list_ssh_keys() -> Vec<String> {
         {
             continue;
         }
-        // Quick header check: private keys typically start with "-----BEGIN "
-        if let Ok(content) = std::fs::read_to_string(&path) {
-            if content.contains("PRIVATE KEY-----") {
+        // Quick header check: read only the first 256 bytes to detect private key PEM headers.
+        if let Ok(file) = std::fs::File::open(&path) {
+            use std::io::Read;
+            let mut buf = Vec::with_capacity(256);
+            if file.take(256).read_to_end(&mut buf).is_ok()
+                && String::from_utf8_lossy(&buf).contains("PRIVATE KEY-----")
+            {
                 keys.push(path.to_string_lossy().to_string());
             }
         }

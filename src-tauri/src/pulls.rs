@@ -6,7 +6,72 @@ use crate::store::{get_token, load_state};
 #[cfg(test)]
 use tests::mock_store::{get_token, load_state};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
+
+const REMOTE_CACHE_TTL: Duration = Duration::from_secs(30);
+const REMOTE_CACHE_MAX_ENTRIES: usize = 64;
+const REPO_INFO_CACHE_TTL: Duration = Duration::from_secs(300);
+const REPO_INFO_CACHE_MAX_ENTRIES: usize = 64;
+const FILE_LINES_CACHE_TTL: Duration = Duration::from_secs(300);
+const FILE_LINES_CACHE_MAX_ENTRIES: usize = 32;
+const MAX_PATCH_BYTES: usize = 200 * 1024;
+
+type RemoteCacheMap = HashMap<String, (Instant, (String, String, String))>;
+type RepoInfoCacheMap = HashMap<(String, String, String), (Instant, Value)>;
+type FileLinesCacheMap = HashMap<String, (Instant, Vec<String>)>;
+
+fn remote_cache() -> &'static RwLock<RemoteCacheMap> {
+    static CACHE: OnceLock<RwLock<RemoteCacheMap>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn repo_info_cache() -> &'static RwLock<RepoInfoCacheMap> {
+    static CACHE: OnceLock<RwLock<RepoInfoCacheMap>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn file_lines_cache() -> &'static Mutex<FileLinesCacheMap> {
+    static CACHE: OnceLock<Mutex<FileLinesCacheMap>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn truncate_utf8(s: &str, max_bytes: usize) -> (&str, bool) {
+    if s.len() <= max_bytes {
+        return (s, false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&s[..end], true)
+}
+
+fn slice_cached_lines(
+    all_lines: &[String],
+    start_line: usize,
+    end_line: usize,
+) -> crate::git::FileLinesResponse {
+    let total_lines = all_lines.len();
+    if total_lines == 0 || start_line > total_lines || end_line < start_line {
+        return crate::git::FileLinesResponse {
+            lines: Vec::new(),
+            start_line,
+            end_line: start_line.saturating_sub(1),
+            total_lines,
+        };
+    }
+    let s = start_line.max(1);
+    let e = end_line.min(total_lines);
+    crate::git::FileLinesResponse {
+        lines: all_lines[s - 1..e].to_vec(),
+        start_line: s,
+        end_line: e,
+        total_lines,
+    }
+}
 
 struct Target {
     base: String,
@@ -68,10 +133,18 @@ fn git_out(root: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-fn resolve_target(repo_path: &str, account_id: Option<String>) -> Result<Target, String> {
+fn resolve_remote_cached(repo_path: &str) -> Result<(String, String, String), String> {
+    if let Ok(guard) = remote_cache().read() {
+        if let Some((ts, remote)) = guard.get(repo_path) {
+            if ts.elapsed() < REMOTE_CACHE_TTL {
+                return Ok(remote.clone());
+            }
+        }
+    }
+
     let root = Path::new(repo_path);
     // Prefer origin; only spawn `git remote -v` if `origin` failed to parse.
-    let (host, owner, repo) = git_out(root, &["remote", "get-url", "origin"])
+    let remote = git_out(root, &["remote", "get-url", "origin"])
         .and_then(|u| parse_remote(&u))
         .or_else(|| {
             git_out(root, &["remote", "-v"]).and_then(|list| {
@@ -81,6 +154,18 @@ fn resolve_target(repo_path: &str, account_id: Option<String>) -> Result<Target,
             })
         })
         .ok_or("This repository has no GitHub remote (origin).")?;
+
+    if let Ok(mut guard) = remote_cache().write() {
+        if guard.len() >= REMOTE_CACHE_MAX_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(repo_path.to_string(), (Instant::now(), remote.clone()));
+    }
+    Ok(remote)
+}
+
+fn resolve_target(repo_path: &str, account_id: Option<String>) -> Result<Target, String> {
+    let (host, owner, repo) = resolve_remote_cached(repo_path)?;
 
     let state = load_state()?;
     let account = account_id
@@ -192,11 +277,36 @@ pub async fn list(repo_path: String, account_id: Option<String>, state: String) 
 
 pub async fn detail(repo_path: String, account_id: Option<String>, number: u64) -> Result<Value, String> {
     let t = resolve_target_async(repo_path, account_id).await?;
-    let (pr, repo_info) = tokio::join!(
-        gh_send(t.get(&format!("/pulls/{number}"))),
-        gh_send(t.get(""))
-    );
-    let mut pr = pr?;
+    let repo_key = (t.host.clone(), t.owner.clone(), t.repo.clone());
+    let cached_repo_info = repo_info_cache().read().ok().and_then(|guard| {
+        guard
+            .get(&repo_key)
+            .filter(|(ts, _)| ts.elapsed() < REPO_INFO_CACHE_TTL)
+            .map(|(_, v)| v.clone())
+    });
+
+    let (pr_res, repo_info) = if let Some(cached) = cached_repo_info {
+        (gh_send(t.get(&format!("/pulls/{number}"))).await, cached)
+    } else {
+        let (pr, ri) = tokio::join!(
+            gh_send(t.get(&format!("/pulls/{number}"))),
+            gh_send(t.get(""))
+        );
+        let ri_val = match ri {
+            Ok(v) => {
+                if let Ok(mut guard) = repo_info_cache().write() {
+                    if guard.len() >= REPO_INFO_CACHE_MAX_ENTRIES {
+                        guard.clear();
+                    }
+                    guard.insert(repo_key, (Instant::now(), v.clone()));
+                }
+                v
+            }
+            Err(_) => Value::Null,
+        };
+        (pr, ri_val)
+    };
+    let mut pr = pr_res?;
     // GitHub computes mergeability lazily; retry once if still unknown.
     if pr.get("state").and_then(|x| x.as_str()) == Some("open") && pr["mergeable"].is_null() {
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
@@ -204,7 +314,6 @@ pub async fn detail(repo_path: String, account_id: Option<String>, number: u64) 
             pr = p2;
         }
     }
-    let repo_info = repo_info.unwrap_or(Value::Null);
     let mut out = summarize_pr(&pr);
     let obj = out.as_object_mut().unwrap();
     obj.insert("body".into(), json!(s(&pr, "body")));
@@ -522,15 +631,21 @@ pub async fn files(
         .unwrap_or(&[])
         .iter()
         .map(|f| {
-            json!({
+            let raw_patch = f.get("patch").and_then(|x| x.as_str()).unwrap_or("");
+            let (patch, truncated) = truncate_utf8(raw_patch, MAX_PATCH_BYTES);
+            let mut item = json!({
                 "filename": s(f, "filename"),
                 "previousFilename": s(f, "previous_filename"),
                 "status": s(f, "status"),
                 "additions": f["additions"].as_u64().unwrap_or(0),
                 "deletions": f["deletions"].as_u64().unwrap_or(0),
                 "changes": f["changes"].as_u64().unwrap_or(0),
-                "patch": s(f, "patch"),
-            })
+                "patch": patch,
+            });
+            if truncated {
+                item["patchTruncated"] = json!(true);
+            }
+            item
         })
         .collect();
     Ok(Value::Array(out))
@@ -545,6 +660,18 @@ pub async fn file_lines(
     end_line: usize,
 ) -> Result<Value, String> {
     let t = resolve_target_async(repo_path, account_id).await?;
+    let cache_key = format!("{}/{}/{}@{}:{}", t.host, t.owner, t.repo, ref_sha, file_path);
+
+    if let Ok(guard) = file_lines_cache().lock() {
+        if let Some((ts, lines)) = guard.get(&cache_key) {
+            if ts.elapsed() < FILE_LINES_CACHE_TTL {
+                let resp = slice_cached_lines(lines, start_line, end_line);
+                return serde_json::to_value(resp)
+                    .map_err(|e| format!("Failed to serialize lines: {e}"));
+            }
+        }
+    }
+
     let encoded_path = file_path
         .split('/')
         .map(|seg| crate::percent_encode_component(seg))
@@ -561,7 +688,25 @@ pub async fn file_lines(
         .decode(cleaned)
         .map_err(|e| format!("Failed to decode file content: {e}"))?;
     let text = String::from_utf8_lossy(&bytes);
-    let resp = crate::git::slice_text_lines(&text, start_line, end_line);
+    let all_lines: Vec<String> = text.lines().map(String::from).collect();
+    let resp = slice_cached_lines(&all_lines, start_line, end_line);
+
+    if let Ok(mut guard) = file_lines_cache().lock() {
+        if guard.len() >= FILE_LINES_CACHE_MAX_ENTRIES {
+            guard.retain(|_, (ts, _)| ts.elapsed() < FILE_LINES_CACHE_TTL);
+            if guard.len() >= FILE_LINES_CACHE_MAX_ENTRIES {
+                if let Some(oldest_key) = guard
+                    .iter()
+                    .min_by_key(|(_, (ts, _))| *ts)
+                    .map(|(k, _)| k.clone())
+                {
+                    guard.remove(&oldest_key);
+                }
+            }
+        }
+        guard.insert(cache_key, (Instant::now(), all_lines));
+    }
+
     serde_json::to_value(resp).map_err(|e| format!("Failed to serialize lines: {e}"))
 }
 
@@ -1329,6 +1474,112 @@ mod tests {
         assert_eq!(t.host, format!("mock.{port}.local"));
 
         h2.abort();
+        handle.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+        mock_store::clear();
+    }
+
+    #[test]
+    fn truncate_utf8_respects_char_boundaries() {
+        assert_eq!(truncate_utf8("hello", 10), ("hello", false));
+        assert_eq!(truncate_utf8("hello", 5), ("hello", false));
+        assert_eq!(truncate_utf8("hello", 3), ("hel", true));
+        // Multi-byte UTF-8: 'é' is 2 bytes, '🦀' is 4 bytes
+        assert_eq!(truncate_utf8("aé🦀", 2), ("a", true));
+        assert_eq!(truncate_utf8("aé🦀", 3), ("aé", true));
+        assert_eq!(truncate_utf8("aé🦀", 6), ("aé", true));
+        assert_eq!(truncate_utf8("aé🦀", 7), ("aé🦀", false));
+    }
+
+    #[tokio::test]
+    async fn caches_repo_info_and_file_lines_and_truncates_large_patches() {
+        let _g = test_guard().lock().await;
+        mock_store::clear();
+
+        let repo_calls = Arc::new(Mutex::new(0u32));
+        let repo_calls_srv = repo_calls.clone();
+        let contents_calls = Arc::new(Mutex::new(0u32));
+        let contents_calls_srv = contents_calls.clone();
+        let huge_patch = "a".repeat(MAX_PATCH_BYTES + 1024);
+
+        let (port, handle) = spawn_mock_server(move |method, path, _body| {
+            if method == "GET" && path == "/repos/octo/repo/pulls/99" {
+                return (
+                    200,
+                    json!({
+                        "number": 99,
+                        "title": "Perf",
+                        "state": "open",
+                        "mergeable": true,
+                        "mergeable_state": "clean",
+                        "head": {"ref": "feat", "sha": "abc"},
+                        "base": {"ref": "main"}
+                    })
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path == "/repos/octo/repo" {
+                *repo_calls_srv.lock().unwrap() += 1;
+                return (
+                    200,
+                    json!({
+                        "allow_merge_commit": true,
+                        "allow_squash_merge": true,
+                        "allow_rebase_merge": false,
+                        "permissions": {"push": true}
+                    })
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/repos/octo/repo/pulls/99/files") {
+                return (
+                    200,
+                    json!([
+                        {"filename": "small.rs", "status": "modified", "patch": "+ok"},
+                        {"filename": "huge.lock", "status": "modified", "patch": huge_patch}
+                    ])
+                    .to_string(),
+                );
+            }
+            if method == "GET" && path.starts_with("/repos/octo/repo/contents/src/lib.rs") {
+                *contents_calls_srv.lock().unwrap() += 1;
+                use base64::Engine as _;
+                let encoded = base64::engine::general_purpose::STANDARD
+                    .encode("line1\nline2\nline3\nline4\n");
+                return (200, json!({"content": encoded}).to_string());
+            }
+            (404, r#"{"message":"not found"}"#.into())
+        })
+        .await;
+
+        let (dir, _host) = setup_mock_repo_and_store(port);
+        let rp = dir.to_str().unwrap().to_string();
+
+        // detail called twice -> GET /repos/octo/repo only called once
+        let d1 = detail(rp.clone(), None, 99).await.unwrap();
+        let d2 = detail(rp.clone(), None, 99).await.unwrap();
+        assert_eq!(d1["allowedMethods"]["rebase"], false);
+        assert_eq!(d2["allowedMethods"]["rebase"], false);
+        assert_eq!(*repo_calls.lock().unwrap(), 1);
+
+        // files truncates >200KB patch and sets patchTruncated: true
+        let f = files(rp.clone(), None, 99).await.unwrap();
+        assert_eq!(f[0]["patch"], "+ok");
+        assert!(f[0].get("patchTruncated").is_none());
+        assert_eq!(f[1]["patch"].as_str().unwrap().len(), MAX_PATCH_BYTES);
+        assert_eq!(f[1]["patchTruncated"], true);
+
+        // file_lines called twice for different ranges -> /contents only called once
+        let fl1 = file_lines(rp.clone(), None, "src/lib.rs".into(), "sha1".into(), 1, 2)
+            .await
+            .unwrap();
+        let fl2 = file_lines(rp.clone(), None, "src/lib.rs".into(), "sha1".into(), 3, 4)
+            .await
+            .unwrap();
+        assert_eq!(fl1["lines"], json!(["line1", "line2"]));
+        assert_eq!(fl2["lines"], json!(["line3", "line4"]));
+        assert_eq!(*contents_calls.lock().unwrap(), 1);
+
         handle.abort();
         let _ = std::fs::remove_dir_all(&dir);
         mock_store::clear();

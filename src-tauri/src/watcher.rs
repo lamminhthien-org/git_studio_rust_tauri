@@ -351,6 +351,30 @@ fn run_debounce_worker<F>(
     }
 }
 
+fn is_ignored_top_level_dir(name: &str) -> bool {
+    matches!(
+        name,
+        "node_modules"
+            | "target"
+            | "dist"
+            | "build"
+            | ".next"
+            | ".nuxt"
+            | "out"
+            | "vendor"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | ".cache"
+            | "coverage"
+            | "e2e-results"
+            | "e2e-report"
+            | "e2e-videos"
+            | ".idea"
+            | ".vscode"
+    )
+}
+
 fn watch_repo_impl<F>(
     inner: Arc<Mutex<Option<ActiveWatcher>>>,
     repo_path: String,
@@ -398,8 +422,32 @@ where
     .map_err(|e| format!("Failed to create file watcher: {}", e))?;
 
     watcher
-        .watch(&root, RecursiveMode::Recursive)
+        .watch(&root, RecursiveMode::NonRecursive)
         .map_err(|e| format!("Failed to watch repository: {}", e))?;
+
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if !ft.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name == ".git" {
+                let _ = watcher.watch(&path, RecursiveMode::NonRecursive);
+                let refs_dir = path.join("refs");
+                if refs_dir.is_dir() {
+                    let _ = watcher.watch(&refs_dir, RecursiveMode::Recursive);
+                }
+            } else if !is_ignored_top_level_dir(name) {
+                let _ = watcher.watch(&path, RecursiveMode::Recursive);
+            }
+        }
+    }
 
     let watched_repo = repo_path.clone();
     let worker_pending_meta = Arc::clone(&pending_meta);

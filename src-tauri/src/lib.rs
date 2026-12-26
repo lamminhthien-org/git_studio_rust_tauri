@@ -17,6 +17,8 @@ mod pulls;
 mod store;
 mod updater;
 mod watcher;
+#[cfg(test)]
+mod perf_tests;
 
 use git::{
     BranchInfo, BranchesResult, CherryPickResult, CommitInfo, CommitMessageInfo,
@@ -26,7 +28,7 @@ use git::{
 use github::RemoteRepo;
 use serde::Serialize;
 use std::path::Path;
-use store::{load_state, now_iso, save_state, AppStateData, GitHubAccount, SavedRepo};
+use store::{load_state, now_iso, save_state, save_state_async, AppStateData, GitHubAccount, SavedRepo};
 use tauri::{Emitter, Manager};
 
 fn resolve_window_theme(theme: &str) -> Option<tauri::Theme> {
@@ -117,7 +119,7 @@ fn set_theme(window: tauri::Window, theme: String) -> Result<AppStateData, Strin
 
     let mut state = load_state()?;
     state.theme = Some(normalized);
-    save_state(&state)?;
+    save_state_async(state.clone());
     Ok(state)
 }
 
@@ -138,7 +140,7 @@ fn set_zoom(webview: tauri::Webview, zoom: f64) -> Result<AppStateData, String> 
 
     let mut state = load_state()?;
     state.zoom = Some(normalized);
-    save_state(&state)?;
+    save_state_async(state.clone());
     Ok(state)
 }
 
@@ -343,8 +345,10 @@ async fn github_login_ssh(host: String, key_path: String) -> Result<GitHubAccoun
 }
 
 #[tauri::command]
-fn github_list_ssh_keys() -> Vec<String> {
-    github::list_ssh_keys()
+async fn github_list_ssh_keys() -> Vec<String> {
+    tokio::task::spawn_blocking(github::list_ssh_keys)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
