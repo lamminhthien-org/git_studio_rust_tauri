@@ -23,6 +23,13 @@ import { initSearchHandlers } from './search.js';
 import { initColumnResizers } from './resizer.js';
 import { openExploreStandalone } from './gh-explore.js';
 import { initAutoUpdater } from './updater.js';
+import { initTagsUI } from './tags.js';
+import { initHistorySearch } from './history-search.js';
+import { initBlameModal, openBlameModal } from './blame.js';
+import { initCommandPalette, openCommandPalette } from './command-palette.js';
+import { initReflogModal, openReflogModal } from './reflog.js';
+import { renderCommitRows } from './branches-commits.js';
+import { refreshAllGit, switchGitTab } from './stashes-sync.js';
 
 // ---- Boot ----
 const urlParams = new URLSearchParams(window.location.search);
@@ -36,6 +43,71 @@ if (standaloneWindow === 'pr') {
 applyTheme(appState.theme, { persist: false });
 initSearchHandlers();
 initColumnResizers();
+initTagsUI();
+initBlameModal();
+initReflogModal({
+  onRecovered: () => refreshAllGit().catch(() => {}),
+});
+initHistorySearch({
+  onResults: (commits) => {
+    gitState.commits = Array.isArray(commits) ? commits : [];
+    renderCommitRows(gitState.commits);
+  },
+  onClear: () => {
+    if (gitState.repoRoot) {
+      refreshAllGit().catch(() => {});
+    }
+  },
+});
+initCommandPalette(() => [
+  { id: 'tab-changes', category: 'Navigation', title: 'Switch to Changes Tab', shortcut: '⌘1', run: () => switchGitTab('changes') },
+  { id: 'tab-history', category: 'Navigation', title: 'Switch to History Tab', shortcut: '⌘2', run: () => switchGitTab('history') },
+  { id: 'tab-stashes', category: 'Navigation', title: 'Switch to Stashes Tab', shortcut: '⌘3', run: () => switchGitTab('stashes') },
+  { id: 'tab-tags', category: 'Navigation', title: 'Switch to Tags Tab', run: () => switchGitTab('tags') },
+  { id: 'tab-worktrees', category: 'Navigation', title: 'Switch to Worktrees Tab', run: () => switchGitTab('worktrees') },
+  { id: 'tab-search', category: 'Navigation', title: 'Switch to Search Tab', run: () => switchGitTab('search') },
+  { id: 'git-fetch', category: 'Git', title: 'Fetch All Remotes', keywords: ['sync', 'remote'], run: () => document.getElementById('gitFetchBtn')?.click() },
+  { id: 'git-pull', category: 'Git', title: 'Pull Current Branch', keywords: ['sync', 'remote'], run: () => document.getElementById('gitPullBtn')?.click() },
+  { id: 'git-push', category: 'Git', title: 'Push Current Branch', keywords: ['sync', 'remote'], run: () => document.getElementById('gitPushHeaderBtn')?.click() },
+  { id: 'git-new-branch', category: 'Branch', title: 'Create New Branch', keywords: ['branch'], run: () => document.getElementById('gitNewBranchBtn')?.click() },
+  { id: 'git-reflog', category: 'Recovery', title: 'Open Git Reflog & Recovery', keywords: ['undo', 'recover', 'lost'], run: () => openReflogModal() },
+  { id: 'git-blame', category: 'Inspect', title: 'Git Blame Current File', keywords: ['annotate', 'author'], run: () => {
+    if (gitState.selectedFile?.path) openBlameModal(gitState.selectedFile.path, 'blame');
+    else showToast('Select a file in Changes first.');
+  } },
+  { id: 'git-file-history', category: 'Inspect', title: 'File History for Current File', keywords: ['log', 'follow'], run: () => {
+    if (gitState.selectedFile?.path) openBlameModal(gitState.selectedFile.path, 'history');
+    else showToast('Select a file in Changes first.');
+  } },
+  { id: 'open-pr', category: 'GitHub', title: 'Open Pull Requests', keywords: ['pr', 'review'], run: () => document.getElementById('gitPrOpenBtn')?.click() },
+  { id: 'open-theme', category: 'Preferences', title: 'Change Appearance & Theme', keywords: ['dark', 'light', 'color'], run: () => document.getElementById('openThemeModalBtn')?.click() },
+  { id: 'open-settings', category: 'Preferences', title: 'Open Repository Settings', keywords: ['config', 'remote', 'gitignore'], run: () => document.getElementById('gitRepoSettingsBtn')?.click() },
+]);
+
+const openCmdPaletteBtn = document.getElementById('openCommandPaletteBtn');
+if (openCmdPaletteBtn) openCmdPaletteBtn.onclick = () => openCommandPalette();
+const openReflogBtn = document.getElementById('gitReflogOpenBtn');
+if (openReflogBtn) openReflogBtn.onclick = () => openReflogModal();
+const changesBlameBtn = document.getElementById('gitChangesBlameBtn');
+if (changesBlameBtn) {
+  changesBlameBtn.onclick = () => {
+    if (!gitState.selectedFile?.path) {
+      showToast('Select a file first to view Git Blame.');
+      return;
+    }
+    openBlameModal(gitState.selectedFile.path, 'blame');
+  };
+}
+const changesFileHistoryBtn = document.getElementById('gitChangesFileHistoryBtn');
+if (changesFileHistoryBtn) {
+  changesFileHistoryBtn.onclick = () => {
+    if (!gitState.selectedFile?.path) {
+      showToast('Select a file first to view File History.');
+      return;
+    }
+    openBlameModal(gitState.selectedFile.path, 'history');
+  };
+}
 (async function init() {
   try {
     const state = await invoke('get_app_state');

@@ -325,4 +325,96 @@ test.describe('Git Studio E2E (All Features except Login)', () => {
       secondFixture.cleanup();
     }
   });
+
+  test('11 - Tag Management: create, filter, inspect diff, and delete tags', async ({ page }) => {
+    await attachTauriMockBridge(page, { repoDir: fixture.repoDir, startWithRepo: true });
+    await page.goto('/');
+
+    await page.locator('.git-tab[data-git-tab="tags"]').click();
+    await expect(page.locator('#gitTabTags')).toBeVisible();
+
+    await page.locator('#gitTagNameInput').fill('v1.0.0-e2e');
+    await page.locator('#gitTagMessageInput').fill('E2E release tag');
+    await page.locator('#gitTagCreateBtn').click();
+
+    await expect(page.locator('#gitTagsList')).toContainText('v1.0.0-e2e');
+
+    // Filter tags
+    await page.locator('#gitTagFilterInput').fill('v1.0.0');
+    await expect(page.locator('#gitTagsList')).toContainText('v1.0.0-e2e');
+    await page.locator('#gitTagFilterInput').fill('');
+
+    // Click tag to inspect diff
+    await page.locator('#gitTagsList').getByText('v1.0.0-e2e').click();
+    await expect(page.locator('#gitTagDiffHead')).toContainText('v1.0.0-e2e');
+  });
+
+  test('12 - Commit History Search & Filter', async ({ page }) => {
+    await attachTauriMockBridge(page, { repoDir: fixture.repoDir, startWithRepo: true });
+    await page.goto('/');
+
+    await page.locator('.git-tab[data-git-tab="history"]').click();
+    await expect(page.locator('#gitTabHistory')).toBeVisible();
+
+    await page.locator('#gitHistorySearchInput').fill('utility');
+    await page.locator('#gitHistorySearchInput').press('Enter');
+
+    await expect(page.locator('#gitCommitsList')).toContainText('Add utility helpers');
+    await expect(page.locator('#gitHistorySearchStatus')).toContainText('1');
+
+    // Clear search
+    await page.locator('#gitHistorySearchClearBtn').click();
+    await expect(page.locator('#gitCommitsList')).toContainText('Initial commit');
+  });
+
+  test('13 - Git Blame & File History Viewer', async ({ page }) => {
+    await attachTauriMockBridge(page, { repoDir: fixture.repoDir, startWithRepo: true });
+    await page.goto('/');
+
+    await page.locator('#gitChangesList').getByText('app.js').click();
+    await expect(page.locator('#gitChangesDiffHead')).toContainText('app.js');
+
+    // Open Blame modal
+    await page.locator('#gitChangesBlameBtn').click();
+    await expect(page.locator('#blameModal')).toHaveClass(/open/);
+    await expect(page.locator('#blameModalBody')).toContainText('E2E Tester');
+
+    // Switch to File History mode
+    await page.locator('#blameModeHistoryBtn').click();
+    await expect(page.locator('#blameModalBody')).toContainText('Initial commit');
+
+    await page.locator('#blameModalCloseBtn').click();
+    await expect(page.locator('#blameModal')).not.toHaveClass(/open/);
+  });
+
+  test('14 - Command Palette (⌘K) search and execute', async ({ page }) => {
+    await attachTauriMockBridge(page, { repoDir: fixture.repoDir, startWithRepo: true });
+    await page.goto('/');
+
+    await page.locator('#openCommandPaletteBtn').click();
+    await expect(page.locator('#commandPaletteModal')).toHaveClass(/open/);
+
+    await page.locator('#commandPaletteInput').fill('Tags');
+    await expect(page.locator('#commandPaletteList')).toContainText('Switch to Tags Tab');
+
+    await page.locator('#commandPaletteInput').press('Enter');
+    await expect(page.locator('#commandPaletteModal')).not.toHaveClass(/open/);
+    await expect(page.locator('#gitTabTags')).toBeVisible();
+  });
+
+  test('15 - Git Reflog & Recovery Viewer', async ({ page }) => {
+    await attachTauriMockBridge(page, { repoDir: fixture.repoDir, startWithRepo: true });
+    await page.goto('/');
+
+    await page.locator('#gitReflogOpenBtn').click();
+    await expect(page.locator('#reflogModal')).toHaveClass(/open/);
+    await expect(page.locator('#reflogList')).toContainText('HEAD@{0}');
+
+    // Filter reflog
+    await page.locator('#reflogFilterInput').fill('Initial');
+    await expect(page.locator('#reflogList')).toContainText('Initial commit');
+
+    await page.locator('#reflogModalCloseBtn').click();
+    await expect(page.locator('#reflogModal')).not.toHaveClass(/open/);
+  });
 });

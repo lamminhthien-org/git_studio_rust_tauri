@@ -782,6 +782,141 @@ export async function attachTauriMockBridge(page, { repoDir, startWithRepo = tru
       case 'pr_branch_status':
         return { pr: mockPrs[0] };
 
+      case 'git_list_tags': {
+        const raw = runGit(args.repoPath, [
+          'tag',
+          '-l',
+          '--sort=-creatordate',
+          '--format=%(refname:short)%1f%(objectname)%1f%(objecttype)%1f%(creatordate:iso-strict)%1f%(subject)%1f%(taggername)',
+        ]);
+        return raw
+          .split('\n')
+          .filter((l) => l.trim())
+          .map((line) => {
+            const [name, sha, objectType, date, message, tagger] = line.split('\x1f');
+            return {
+              name: (name || '').trim(),
+              sha: (sha || '').trim(),
+              shortSha: (sha || '').trim().slice(0, 7),
+              date: (date || '').trim(),
+              message: (message || '').trim(),
+              isAnnotated: (objectType || '').trim() === 'tag',
+              tagger: (tagger || '').trim(),
+            };
+          });
+      }
+
+      case 'git_delete_tag': {
+        runGit(args.repoPath, ['tag', '-d', args.name]);
+        return null;
+      }
+
+      case 'git_push_tag': {
+        return args.name ? `Pushed tag ${args.name}` : 'Pushed all tags';
+      }
+
+      case 'git_checkout_tag': {
+        runGit(args.repoPath, ['checkout', `tags/${args.name}`]);
+        return `Checked out tag ${args.name}`;
+      }
+
+      case 'git_search_commits': {
+        const gitArgs = ['log', '-n', String(args.limit || 100), '--date=iso-strict', '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s'];
+        if (args.branch) gitArgs.push(args.branch);
+        if (args.query) gitArgs.push(`--grep=${args.query}`, '--regexp-ignore-case', '--fixed-strings');
+        if (args.author) gitArgs.push(`--author=${args.author}`, '--regexp-ignore-case');
+        if (args.pathFilter) gitArgs.push('--', args.pathFilter);
+        const raw = runGit(args.repoPath, gitArgs);
+        return raw
+          .split('\n')
+          .filter((l) => l.trim())
+          .map((line) => {
+            const [sha, shortSha, author, email, date, subject] = line.split('\x1f');
+            return { sha, shortSha, author, email, date, subject, parents: [] };
+          });
+      }
+
+      case 'git_blame_file': {
+        const raw = runGit(args.repoPath, ['blame', '--line-porcelain', '--', args.filePath]);
+        const lines = [];
+        const meta = {};
+        let curSha = '';
+        let curLine = 0;
+        for (const rawLine of raw.split('\n')) {
+          if (/^[0-9a-f]{40}\s/.test(rawLine)) {
+            const parts = rawLine.split(' ');
+            curSha = parts[0];
+            curLine = Number(parts[2] || lines.length + 1);
+            if (!meta[curSha]) meta[curSha] = { author: '', date: '', summary: '' };
+          } else if (rawLine.startsWith('author ')) {
+            if (meta[curSha]) meta[curSha].author = rawLine.slice(7);
+          } else if (rawLine.startsWith('author-time ')) {
+            const ts = Number(rawLine.slice(12));
+            if (meta[curSha] && Number.isFinite(ts)) {
+              meta[curSha].date = new Date(ts * 1000).toISOString().slice(0, 10);
+            }
+          } else if (rawLine.startsWith('summary ')) {
+            if (meta[curSha]) meta[curSha].summary = rawLine.slice(8);
+          } else if (rawLine.startsWith('\t')) {
+            const m = meta[curSha] || { author: '', date: '', summary: '' };
+            lines.push({
+              lineNumber: curLine,
+              sha: curSha,
+              shortSha: curSha.slice(0, 7),
+              author: m.author,
+              date: m.date,
+              summary: m.summary,
+              content: rawLine.slice(1),
+            });
+          }
+        }
+        return lines;
+      }
+
+      case 'git_file_history': {
+        const raw = runGit(args.repoPath, [
+          'log',
+          '--follow',
+          '-n',
+          String(args.limit || 100),
+          '--date=short',
+          '--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s',
+          '--',
+          args.filePath,
+        ]);
+        return raw
+          .split('\n')
+          .filter((l) => l.trim())
+          .map((line) => {
+            const [sha, shortSha, author, date, subject] = line.split('\x1f');
+            return { sha, shortSha, author, date, subject };
+          });
+      }
+
+      case 'git_list_reflog': {
+        const raw = runGit(args.repoPath, [
+          'reflog',
+          '-n',
+          String(args.limit || 200),
+          '--format=%gd%x1f%H%x1f%h%x1f%gs%x1f%cI%x1f%an',
+        ]);
+        return raw
+          .split('\n')
+          .filter((l) => l.trim())
+          .map((line) => {
+            const [selector, sha, shortSha, gs, date, author] = line.split('\x1f');
+            const idx = (gs || '').indexOf(':');
+            const action = idx >= 0 ? gs.slice(0, idx).trim() : (gs || '').trim();
+            const message = idx >= 0 ? gs.slice(idx + 1).trim() : '';
+            return { selector, sha, shortSha, action, message, date, author };
+          });
+      }
+
+      case 'git_recover_reflog_branch': {
+        runGit(args.repoPath, ['checkout', '-b', args.branchName, args.targetSha]);
+        return `Created and switched to ${args.branchName}`;
+      }
+
       default:
         return null;
     }

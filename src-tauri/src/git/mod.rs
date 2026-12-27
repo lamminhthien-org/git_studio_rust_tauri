@@ -10,15 +10,19 @@
 //! let status = get_git_status("/path/to/repo")?;
 //! ```
 
+mod blame;
 mod branches;
 mod commits;
 mod config;
 mod exec;
 mod history;
+mod history_search;
+mod reflog;
 mod remote;
 mod search;
 mod stash;
 mod status;
+mod tags;
 #[cfg(test)]
 mod tests;
 
@@ -65,13 +69,17 @@ pub struct GitCommandOutput {
     pub truncated: bool,
 }
 
+pub use blame::*;
 pub use branches::*;
 pub use commits::*;
 pub use config::*;
 pub(crate) use exec::{enhanced_path, git_command};
 pub use exec::{resolve_repo_root, run_git, run_git_bounded};
 pub use history::*;
+pub use history_search::*;
+pub use reflog::*;
 pub use remote::*;
 pub use search::*;
 pub use stash::*;
 pub use status::*;
+pub use tags::*;

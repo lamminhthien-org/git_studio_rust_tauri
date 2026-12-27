@@ -70,6 +70,7 @@ const el = {
   tabChanges: document.getElementById('gitTabChanges'),
   tabHistory: document.getElementById('gitTabHistory'),
   tabStashes: document.getElementById('gitTabStashes'),
+  tabTags: document.getElementById('gitTabTags'),
   tabWorktrees: document.getElementById('gitTabWorktrees'),
   tabSearch: document.getElementById('gitTabSearch'),
   repoSearchInput: document.getElementById('repoSearchInput'),

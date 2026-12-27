@@ -9,6 +9,7 @@ import { refreshGitCommits } from './history-actions.js';
 import { closeConflictModal, openConflictModal, refreshConflictModal } from './conflicts.js';
 import { pollBranchCi } from './ci.js';
 import { refreshGitWorktrees } from './worktrees.js';
+import { loadTags } from './tags.js';
 import { registerRefreshAllGit } from './refresh-bus.js';
 
 let refreshGeneration = 0;
@@ -326,6 +327,9 @@ function switchGitTab(tabName) {
   el.tabChanges.style.display = tabName === 'changes' ? 'grid' : 'none';
   el.tabHistory.style.display = tabName === 'history' ? 'grid' : 'none';
   el.tabStashes.style.display = tabName === 'stashes' ? 'grid' : 'none';
+  if (el.tabTags) {
+    el.tabTags.style.display = tabName === 'tags' ? 'grid' : 'none';
+  }
   if (el.tabWorktrees) {
     el.tabWorktrees.style.display = tabName === 'worktrees' ? 'grid' : 'none';
   }
@@ -339,6 +343,8 @@ function switchGitTab(tabName) {
   } else if (tabName === 'stashes' && dirtyTabs.stashes && gitState.repoRoot) {
     dirtyTabs.stashes = false;
     refreshGitStashes().catch((err) => showToast('Stashes error: ' + parseRustError(err).message));
+  } else if (tabName === 'tags' && gitState.repoRoot) {
+    loadTags();
   } else if (tabName === 'worktrees' && gitState.repoRoot) {
     refreshGitWorktrees();
   } else if (tabName === 'search' && el.repoSearchInput) {
