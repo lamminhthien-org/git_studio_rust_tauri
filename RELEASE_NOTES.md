@@ -1,6 +1,14 @@
-# Release v1.1.18
+# Release v1.1.19
 
 ## What's New
+- **Command Palette**: Added a quick Command Palette (`frontend/js/command-palette.js`) for fast keyboard-driven access to repository actions, navigation, and views.
+- **Git Blame**: Added line-by-line Git Blame inspection (`src-tauri/src/git/blame.rs`, `frontend/js/blame.js`) to trace commit authorship and history directly in files.
+- **History Search**: Added commit history search (`src-tauri/src/git/history_search.rs`, `frontend/js/history-search.js`) to quickly locate commits across repository history.
+- **Git Reflog**: Added Reflog viewer and recovery tools (`src-tauri/src/git/reflog.rs`, `frontend/js/reflog.js`) to inspect recent HEAD/branch movements and recover commits.
+- **Tags Management**: Added dedicated Tags management (`src-tauri/src/git/tags.rs`, `frontend/js/tags.js`) to list, create, and manage Git tags from the UI.
+- **Expanded Test Coverage**: Added frontend unit tests (`blame`, `command-palette`, `history-search`, `reflog`, `tags`), backend Rust unit tests, and E2E spec coverage.
+
+## Included from 1.1.18
 - **Select All Changed Files (`Cmd+A` / `Ctrl+A`)**: Pressing `Cmd+A` on macOS or `Ctrl+A` on Windows/Linux (or choosing **Edit → Select All**) while on the Changes tab now selects all visible changed files without interfering with text selection inside inputs, textareas, or modals.
 - **Improved `Ctrl` / `Cmd` Multi-Select & Right-Pane Combined Diff View**: Fixed `Ctrl+Click` on macOS (which previously triggered the context menu instead of toggling selection), prevented accidental text selection, and added a right-pane multi-file summary card (with **Include All**, **Exclude All**, **Discard N Files…**, and jump-to-file links) plus combined diffs whenever multiple changed files are selected.
 - Added `⌘A` / `Ctrl+A` to the Keyboard Shortcuts help modal and expanded frontend unit test coverage across `changes`, `events`, and `menu-actions`.
