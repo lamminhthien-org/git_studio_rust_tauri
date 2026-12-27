@@ -18,7 +18,7 @@ import { closeCloneModal, loadCloneGithubRepos, openCloneModal, renderCloneGithu
 import { buildGitHubBranchUrl, closeCommitContextMenu, copyWithToast, getSelectedCommitsChronological, isBranchPublished, openFilePathContextMenu, openSimpleContextMenu, refreshGitBranches, renderCommitRows } from './branches-commits.js';
 import { closeHistoryActionModal, refreshGitCommits, runRevertAction } from './history-actions.js';
 import { closeCherryPickModal, confirmCherryPickModal, openCherryPickModal, renderCherryPickBranchList } from './cherry-pick.js';
-import { getIncludedFiles, getUnifiedChangedFiles, renderChangesList } from './changes.js';
+import { getIncludedFiles, getUnifiedChangedFiles, renderChangesList, selectAllChangedFiles } from './changes.js';
 import { closeConflictModal, countConflictMarkerLines, refreshConflictModal, renderConflictFilesList, renderConflictHunks, resolveConflictStrategy } from './conflicts.js';
 import {
   closeCreateStashModal,
@@ -1487,6 +1487,28 @@ function toggleActiveChangedFileCheckbox() {
   return true;
 }
 
+export function handleSelectAll() {
+  const active = document.activeElement;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && typeof active.select === 'function') {
+    active.select();
+    return true;
+  }
+  if (active && active.isContentEditable && window.getSelection && document.createRange) {
+    const range = document.createRange();
+    range.selectNodeContents(active);
+    const sel = window.getSelection();
+    if (sel) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return true;
+    }
+  }
+  if (!isAnyModalOpen() && getActiveRepo() && !isPrTabActive() && (gitState.activeTab || 'changes') === 'changes') {
+    return selectAllChangedFiles();
+  }
+  return false;
+}
+
 window.closeTabOrPopup = handleCloseTabOrPopup;
 window.cycleWorkspaceOrGitTab = cycleWorkspaceOrGitTab;
 window.reopenWorkspaceTab = reopenClosedTab;
@@ -1516,6 +1538,22 @@ document.addEventListener('keydown', (e) => {
   }
 
   if (hasPrimaryMod && !e.altKey) {
+    // Cmd/Ctrl + A -> select all changed files when on Changes tab (outside inputs/modals)
+    if (!e.shiftKey && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA')) {
+      if (
+        !isEditableElement(e.target) &&
+        !isAnyModalOpen() &&
+        getActiveRepo() &&
+        !isPrTabActive() &&
+        (gitState.activeTab || 'changes') === 'changes'
+      ) {
+        if (selectAllChangedFiles()) {
+          e.preventDefault();
+          return;
+        }
+      }
+    }
+
     // Cmd/Ctrl + W -> close topmost popup/modal first, otherwise close active workspace tab
     if (!e.shiftKey && (e.key === 'w' || e.key === 'W' || e.code === 'KeyW')) {
       e.preventDefault();

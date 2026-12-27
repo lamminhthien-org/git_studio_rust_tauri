@@ -3951,6 +3951,44 @@ body.is-resizing-columns * {
   color: var(--accent-fg-strong);
   flex-shrink: 0;
 }
+.changes-multi-summary {
+  margin: 12px 14px;
+}
+.changes-multi-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.changes-multi-summary-row {
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.changes-multi-summary-row:hover {
+  background: var(--bg-hover);
+}
+.changes-multi-summary-path {
+  word-break: break-all;
+}
+.changes-multi-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.changes-multi-file-section {
+  border-top: 1px solid var(--border);
+}
+.changes-multi-file-head {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--text-strong);
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-muted);
+}
 
 /* Modals */
 .ghd-modal-backdrop {
@@ -5381,6 +5419,8 @@ button.is-loading::before {
 
 #gitChangesList .git-item {
   align-items: flex-start;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 #gitChangesList .git-item-name {

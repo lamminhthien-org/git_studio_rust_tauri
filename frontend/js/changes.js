@@ -15,6 +15,7 @@ let lastInProgressSig = null;
 let changesListDelegated = false;
 let changesDiffReqId = 0;
 let changesCounts = { total: 0, included: 0, excluded: 0 };
+let lastCtrlContextMenuAt = 0;
 
 function renderCredentialsBanner(cred) {
   const activeRepo = getActiveRepo();
@@ -473,6 +474,9 @@ function bindChangesListEvents() {
     }
     const row = target.closest('.git-item[data-path]');
     if (row) {
+      if (e.ctrlKey && Date.now() - lastCtrlContextMenuAt < 100) {
+        return;
+      }
       handleChangedFileRowClick(row, e);
     }
   });
@@ -493,8 +497,18 @@ function bindChangesListEvents() {
   });
 
   el.changesList.addEventListener('contextmenu', (e) => {
-    const row = e.target && e.target.closest('.changes-file-row[data-path]');
+    const row = e.target && e.target.closest('.git-item[data-path]');
     if (!row) return;
+    // On macOS, Ctrl+Left-Click triggers `contextmenu` instead of `click`.
+    // Treat Ctrl+Left-Click as multi-select toggle rather than opening the context menu.
+    if (e.ctrlKey && e.button === 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      lastCtrlContextMenuAt = Date.now();
+      handleChangedFileRowClick(row, e);
+      return;
+    }
+    if (!row.classList.contains('changes-file-row')) return;
     e.preventDefault();
     e.stopPropagation();
     const filePath = row.dataset.path;
@@ -511,6 +525,13 @@ function bindChangesListEvents() {
   });
 }
 
+function clearBrowserTextSelection() {
+  if (window.getSelection) {
+    const sel = window.getSelection();
+    if (sel && sel.removeAllRanges) sel.removeAllRanges();
+  }
+}
+
 function handleChangedFileRowClick(row, e) {
   const filePath = row.dataset.path;
   const rows = el.changesList ? Array.from(el.changesList.querySelectorAll('.git-item[data-path]')) : [];
@@ -520,15 +541,20 @@ function handleChangedFileRowClick(row, e) {
   }
 
   if (e && e.shiftKey && gitState.fileSelectionAnchor >= 0 && idx >= 0) {
-    if (window.getSelection) {
-      const sel = window.getSelection();
-      if (sel && sel.removeAllRanges) sel.removeAllRanges();
-    }
+    clearBrowserTextSelection();
     const start = Math.min(gitState.fileSelectionAnchor, idx);
     const end = Math.max(gitState.fileSelectionAnchor, idx);
     gitState.selectedFilePaths = rows.slice(start, end + 1).map((r) => r.dataset.path);
-    selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
+    if (gitState.selectedFilePaths.length > 1) {
+      selectMultipleChangedFiles(gitState.selectedFilePaths, filePath);
+    } else {
+      selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
+    }
   } else if (e && (e.metaKey || e.ctrlKey)) {
+    clearBrowserTextSelection();
+    if (gitState.selectedFile && gitState.selectedFilePaths.length === 0) {
+      gitState.selectedFilePaths = [gitState.selectedFile.path];
+    }
     const exists = gitState.selectedFilePaths.includes(filePath);
     if (exists) {
       gitState.selectedFilePaths = gitState.selectedFilePaths.filter((p) => p !== filePath);
@@ -536,13 +562,16 @@ function handleChangedFileRowClick(row, e) {
       gitState.selectedFilePaths = [...gitState.selectedFilePaths, filePath];
     }
     gitState.fileSelectionAnchor = idx;
-    if (!exists) {
-      selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
-    } else if (gitState.selectedFilePaths.length > 0) {
-      const nextPath = gitState.selectedFilePaths[gitState.selectedFilePaths.length - 1];
-      const nextRow = rows.find((r) => r.dataset.path === nextPath);
-      if (nextRow) {
-        selectChangedFile(nextPath, nextRow.dataset.staged === '1', nextRow.dataset.untracked === '1');
+    if (gitState.selectedFilePaths.length > 1) {
+      const activePath = !exists
+        ? filePath
+        : gitState.selectedFilePaths[gitState.selectedFilePaths.length - 1];
+      selectMultipleChangedFiles(gitState.selectedFilePaths, activePath);
+    } else if (gitState.selectedFilePaths.length === 1) {
+      const onlyPath = gitState.selectedFilePaths[0];
+      const onlyRow = rows.find((r) => r.dataset.path === onlyPath);
+      if (onlyRow) {
+        selectChangedFile(onlyPath, onlyRow.dataset.staged === '1', onlyRow.dataset.untracked === '1');
       } else {
         updateChangedFileRowSelection();
       }
@@ -555,6 +584,26 @@ function handleChangedFileRowClick(row, e) {
     gitState.fileSelectionAnchor = idx;
     selectChangedFile(filePath, row.dataset.staged === '1', row.dataset.untracked === '1');
   }
+}
+
+function selectAllChangedFiles() {
+  if (!el.changesList) return false;
+  const rows = Array.from(el.changesList.querySelectorAll('.git-item[data-path]'));
+  if (!rows.length) return false;
+  clearBrowserTextSelection();
+  gitState.selectedFilePaths = rows.map((r) => r.dataset.path);
+  gitState.fileSelectionAnchor = 0;
+  if (rows.length > 1) {
+    const activePath =
+      gitState.selectedFile && gitState.selectedFilePaths.includes(gitState.selectedFile.path)
+        ? gitState.selectedFile.path
+        : rows[0].dataset.path;
+    selectMultipleChangedFiles(gitState.selectedFilePaths, activePath);
+  } else {
+    const firstRow = rows[0];
+    selectChangedFile(firstRow.dataset.path, firstRow.dataset.staged === '1', firstRow.dataset.untracked === '1');
+  }
+  return true;
 }
 
 function applyFileInclusionChange(filePaths, isChecked) {
@@ -675,6 +724,178 @@ function updateActiveChangeRow(filePath) {
   updateChangedFileRowSelection();
 }
 
+const MAX_MULTI_DIFF_FILES = 30;
+
+async function selectMultipleChangedFiles(selectedPaths, primaryPath) {
+  const reqId = ++changesDiffReqId;
+  const repoRoot = gitState.repoRoot;
+  const rows = el.changesList ? Array.from(el.changesList.querySelectorAll('.git-item[data-path]')) : [];
+  const rowByPath = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    rowByPath.set(rows[i].dataset.path, rows[i]);
+  }
+
+  const items = selectedPaths.map((p) => {
+    const r = rowByPath.get(p);
+    return {
+      path: p,
+      staged: r ? r.dataset.staged === '1' : false,
+      untracked: r ? r.dataset.untracked === '1' : false,
+    };
+  });
+
+  const activeItem = items.find((it) => it.path === primaryPath) || items[0] || null;
+  gitState.selectedFile = activeItem
+    ? { path: activeItem.path, staged: activeItem.staged, untracked: activeItem.untracked }
+    : null;
+  updateChangedFileRowSelection();
+
+  const count = items.length;
+  if (el.changesDiffHead) {
+    el.changesDiffHead.textContent = count + ' files selected';
+  }
+  if (!el.changesDiffBody) return;
+
+  const summary = document.createElement('div');
+  summary.className = 'git-multi-summary changes-multi-summary';
+
+  const renderSummaryHeader = () => {
+    const anyExcluded = selectedPaths.some((p) => gitState.excludedPaths.has(p));
+    const anyIncluded = selectedPaths.some((p) => !gitState.excludedPaths.has(p));
+    let head = summary.querySelector('.git-multi-summary-head');
+    if (!head) {
+      head = document.createElement('div');
+      head.className = 'git-multi-summary-head';
+      summary.insertBefore(head, summary.firstChild);
+    }
+    head.innerHTML =
+      '<span>' + count + ' files selected</span>' +
+      '<div class="changes-multi-summary-actions">' +
+        (anyExcluded ? '<button type="button" class="git-btn git-btn-sm changes-multi-include-btn">Include All</button>' : '') +
+        (anyIncluded ? '<button type="button" class="git-btn git-btn-sm changes-multi-exclude-btn">Exclude All</button>' : '') +
+        '<button type="button" class="git-btn git-btn-danger git-btn-sm changes-multi-discard-btn">Discard ' + count + ' Files…</button>' +
+      '</div>';
+
+    const incBtn = head.querySelector('.changes-multi-include-btn');
+    if (incBtn) {
+      incBtn.onclick = () => {
+        applyFileInclusionChange(selectedPaths, true);
+        renderSummaryHeader();
+      };
+    }
+    const excBtn = head.querySelector('.changes-multi-exclude-btn');
+    if (excBtn) {
+      excBtn.onclick = () => {
+        applyFileInclusionChange(selectedPaths, false);
+        renderSummaryHeader();
+      };
+    }
+    const discBtn = head.querySelector('.changes-multi-discard-btn');
+    if (discBtn) {
+      discBtn.onclick = () => discardMultipleFiles(items);
+    }
+  };
+
+  renderSummaryHeader();
+
+  const summaryList = document.createElement('div');
+  summaryList.className = 'git-multi-summary-list';
+  items.forEach((item, index) => {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'git-multi-summary-row changes-multi-summary-row';
+    const stateLabel = item.staged ? 'staged' : item.untracked ? 'untracked' : 'unstaged';
+    rowEl.innerHTML =
+      '<span class="git-multi-summary-sha">' + escapeHtml(stateLabel) + '</span>' +
+      '<span class="changes-multi-summary-path">' + escapeHtml(item.path) + '</span>';
+    rowEl.onclick = () => {
+      const targetSection = el.changesDiffBody && el.changesDiffBody.querySelector('[data-multi-diff-idx="' + index + '"]');
+      if (targetSection && typeof targetSection.scrollIntoView === 'function') {
+        targetSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+    summaryList.appendChild(rowEl);
+  });
+  summary.appendChild(summaryList);
+
+  const diffsWrap = document.createElement('div');
+  diffsWrap.className = 'changes-multi-diffs';
+  diffsWrap.innerHTML = '<div class="git-empty">Loading diffs for ' + count + ' files...</div>';
+
+  el.changesDiffBody.innerHTML = '';
+  el.changesDiffBody.appendChild(summary);
+  el.changesDiffBody.appendChild(diffsWrap);
+
+  const diffItems = items.slice(0, MAX_MULTI_DIFF_FILES);
+  const results = await Promise.all(
+    diffItems.map(async (item) => {
+      try {
+        const mediaCat = getMediaCategory(item.path);
+        if (mediaCat) {
+          try {
+            const preview = await invoke('git_read_media_preview', {
+              repoPath: repoRoot,
+              filePath: item.path,
+              rev: item.staged ? ':0' : null,
+            });
+            return { item, preview, diff: null, error: null };
+          } catch (_) {
+            // Fall back to unified diff
+          }
+        }
+        const diff = await invoke('git_diff', {
+          repoPath: repoRoot,
+          filePath: item.path,
+          staged: item.staged,
+          untracked: item.untracked,
+        });
+        return { item, preview: null, diff, error: null };
+      } catch (err) {
+        return { item, preview: null, diff: null, error: parseRustError(err).message };
+      }
+    })
+  );
+
+  if (reqId !== changesDiffReqId || gitState.repoRoot !== repoRoot) return;
+
+  diffsWrap.innerHTML = '';
+  if (items.length > MAX_MULTI_DIFF_FILES) {
+    const notice = document.createElement('div');
+    notice.className = 'git-empty';
+    notice.textContent = 'Showing diffs for first ' + MAX_MULTI_DIFF_FILES + ' of ' + items.length + ' selected files.';
+    diffsWrap.appendChild(notice);
+  }
+
+  results.forEach((res, index) => {
+    const section = document.createElement('div');
+    section.className = 'changes-multi-file-section';
+    section.dataset.multiDiffIdx = String(index);
+
+    const fileHead = document.createElement('div');
+    fileHead.className = 'changes-multi-file-head';
+    const stateLabel = res.item.staged ? ' (staged)' : res.item.untracked ? ' (untracked)' : ' (unstaged)';
+    fileHead.textContent = res.item.path + stateLabel;
+
+    const fileBody = document.createElement('div');
+    fileBody.className = 'changes-multi-file-body';
+
+    if (res.error) {
+      fileBody.innerHTML = '<div class="git-empty error">' + escapeHtml(res.error) + '</div>';
+    } else if (res.preview) {
+      renderMediaPreview(fileBody, res.preview, res.item.path);
+    } else {
+      renderUnifiedDiff(fileBody, res.diff, res.item.path, {
+        repoPath: repoRoot,
+        filePath: res.item.path,
+        rev: res.item.staged ? ':0' : null,
+      });
+    }
+
+    section.appendChild(fileHead);
+    section.appendChild(fileBody);
+    diffsWrap.appendChild(section);
+  });
+}
+
 async function selectChangedFile(filePath, staged, untracked) {
   const reqId = ++changesDiffReqId;
   const repoRoot = gitState.repoRoot;
@@ -765,4 +986,4 @@ async function discardMultipleFiles(fileItems) {
   }
 }
 
-export { getIncludedFiles, getUnifiedChangedFiles, renderChangesList, renderCredentialsBanner, renderInProgressBanner, updateCommitButtonState, updatePushButtons };
+export { getIncludedFiles, getUnifiedChangedFiles, renderChangesList, renderCredentialsBanner, renderInProgressBanner, selectAllChangedFiles, updateCommitButtonState, updatePushButtons };

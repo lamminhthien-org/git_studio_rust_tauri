@@ -64,6 +64,7 @@ const mockRenderCherryPickBranchList = vi.fn();
 const mockGetIncludedFiles = vi.fn(() => []);
 const mockGetUnifiedChangedFiles = vi.fn(() => []);
 const mockRenderChangesList = vi.fn();
+const mockSelectAllChangedFiles = vi.fn(() => true);
 
 const mockCloseConflictModal = vi.fn();
 const mockCountConflictMarkerLines = vi.fn(() => 0);
@@ -194,6 +195,7 @@ vi.mock('../js/changes.js', () => ({
   getIncludedFiles: (...args) => mockGetIncludedFiles(...args),
   getUnifiedChangedFiles: (...args) => mockGetUnifiedChangedFiles(...args),
   renderChangesList: (...args) => mockRenderChangesList(...args),
+  selectAllChangedFiles: (...args) => mockSelectAllChangedFiles(...args),
 }));
 
 vi.mock('../js/conflicts.js', () => ({
@@ -1398,6 +1400,14 @@ describe('events.js', () => {
 
     // Changes tab (empty then populated)
     mockGitState.activeTab = 'changes';
+    mockSelectAllChangedFiles.mockClear();
+    fireKey({ key: 'a', metaKey: true });
+    fireKey({ key: 'a', ctrlKey: true });
+    expect(mockSelectAllChangedFiles).toHaveBeenCalledTimes(2);
+    // Cmd+A inside an input does NOT hijack text selection
+    fireKey({ key: 'a', metaKey: true }, mockEl.commitSummary);
+    expect(mockSelectAllChangedFiles).toHaveBeenCalledTimes(2);
+
     fireKey({ key: 'ArrowDown' });
     addRows(mockEl.changesList, 'data-path');
     fireKey({ key: 'j' }); // selects 0

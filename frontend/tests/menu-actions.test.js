@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const mockIsBranchPublished = vi.fn(() => true);
 const mockCycleWorkspaceOrGitTab = vi.fn();
 const mockHandleCloseTabOrPopup = vi.fn();
+const mockHandleSelectAll = vi.fn(() => true);
 const mockOpenPrModal = vi.fn();
 const mockApplyAppState = vi.fn();
 const mockApplyRepoRailCollapsed = vi.fn();
@@ -32,6 +33,7 @@ vi.mock('../js/branches-commits.js', () => ({
 vi.mock('../js/events.js', () => ({
   cycleWorkspaceOrGitTab: (...args) => mockCycleWorkspaceOrGitTab(...args),
   handleCloseTabOrPopup: (...args) => mockHandleCloseTabOrPopup(...args),
+  handleSelectAll: (...args) => mockHandleSelectAll(...args),
 }));
 
 vi.mock('../js/pull-requests.js', () => ({
@@ -544,5 +546,9 @@ describe('menu-actions.js', () => {
     ['show-user-guides', 'report-issue', 'contact-github-support', 'toggle-devtools', 'show-keyboard-shortcuts']
       .forEach((a) => mod.handleMenuAction(a));
     expect(mockOpenUrlInBrowser).toHaveBeenCalledTimes(5);
+
+    mockHandleSelectAll.mockClear().mockReturnValueOnce(true);
+    mod.handleMenuAction('select-all');
+    expect(mockHandleSelectAll).toHaveBeenCalledTimes(1);
   });
 });

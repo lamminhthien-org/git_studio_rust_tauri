@@ -1,6 +1,11 @@
-# Release v1.1.17
+# Release v1.1.18
 
 ## What's New
+- **Select All Changed Files (`Cmd+A` / `Ctrl+A`)**: Pressing `Cmd+A` on macOS or `Ctrl+A` on Windows/Linux (or choosing **Edit → Select All**) while on the Changes tab now selects all visible changed files without interfering with text selection inside inputs, textareas, or modals.
+- **Improved `Ctrl` / `Cmd` Multi-Select & Right-Pane Combined Diff View**: Fixed `Ctrl+Click` on macOS (which previously triggered the context menu instead of toggling selection), prevented accidental text selection, and added a right-pane multi-file summary card (with **Include All**, **Exclude All**, **Discard N Files…**, and jump-to-file links) plus combined diffs whenever multiple changed files are selected.
+- Added `⌘A` / `Ctrl+A` to the Keyboard Shortcuts help modal and expanded frontend unit test coverage across `changes`, `events`, and `menu-actions`.
+
+## Included from 1.1.17
 - **Backend Performance Optimizations for Older & Mid-Range Hardware**: Tuned the Rust/Tauri backend for smooth responsiveness on dual-core Intel Macs (2017–2018) and mid-range Windows notebooks (2018–2019, 8GB RAM) on large repositories:
   - **Bounded Code Search (`git grep`)**: Capped output at 4 MiB with `--max-count=50`, UTF-8 safe line truncation (500 chars) to prevent minified JS/JSON files from spiking RAM/IPC payloads, and replaced O(N²) file lookup with O(1) lookup.
   - **Pre-Check Blob Sizes**: Checked blob sizes with `git cat-file -s` before running `git show` in media previews and file line readers.

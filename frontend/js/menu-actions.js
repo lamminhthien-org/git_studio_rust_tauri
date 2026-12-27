@@ -1,5 +1,5 @@
 import { isBranchPublished } from './branches-commits.js';
-import { cycleWorkspaceOrGitTab, handleCloseTabOrPopup } from './events.js';
+import { cycleWorkspaceOrGitTab, handleCloseTabOrPopup, handleSelectAll } from './events.js';
 import { openPrModal } from './pull-requests.js';
 import { applyAppState, applyRepoRailCollapsed, syncActiveRepoView, toggleRepoRail } from './rail.js';
 import { openRepoSettingsModal } from './repository.js';
@@ -81,6 +81,7 @@ export function openKeyboardShortcutsModal() {
       {
         title: 'Changes & Commit',
         items: [
+          ['⌘A', 'Select all changed files'],
           ['⌘↩', 'Commit changes'],
           ['⌘G', 'Go to commit summary'],
           ['⌘L', 'Focus changes filter'],
@@ -198,6 +199,11 @@ export function handleMenuAction(action) {
       break;
 
     // View / Tabs
+    case 'select-all':
+      if (!handleSelectAll() && typeof document.execCommand === 'function') {
+        document.execCommand('selectAll');
+      }
+      break;
     case 'close-tab-or-popup':
       handleCloseTabOrPopup();
       break;

@@ -680,4 +680,79 @@ describe('changes', () => {
       untracked: true,
     });
   });
+
+  it('supports macOS Ctrl+Left-Click multi-select via contextmenu and selectAllChangedFiles()', async () => {
+    const { gitState } = await import('../js/state.js');
+    const { el } = await import('../js/dom.js');
+    const { renderChangesList, selectAllChangedFiles } = await import('../js/changes.js');
+
+    gitState.repoRoot = '/repo';
+    gitState.selectedFile = null;
+    gitState.selectedFilePaths = [];
+    gitState.fileSelectionAnchor = -1;
+    gitState.excludedPaths = new Set();
+
+    // Empty list returns false
+    renderChangesList({ staged: [], unstaged: [], conflicts: [] });
+    expect(selectAllChangedFiles()).toBe(false);
+
+    renderChangesList({
+      staged: [{ path: 'a.js', status: 'M' }],
+      unstaged: [
+        { path: 'b.js', status: 'M' },
+        { path: 'c.js', status: '??', untracked: true },
+      ],
+      conflicts: [],
+    });
+
+    const rowA = el.changesList.querySelector('.changes-file-row[data-path="a.js"]');
+    const rowB = el.changesList.querySelector('.changes-file-row[data-path="b.js"]');
+    const rowC = el.changesList.querySelector('.changes-file-row[data-path="c.js"]');
+
+    window.__TAURI__.core.invoke.mockResolvedValue('diff');
+    rowA.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js']);
+
+    // macOS Ctrl+Left-Click triggers contextmenu with ctrlKey=true, button=0 -> toggles multi-select, does NOT open menu
+    openFilePathContextMenuMock.mockClear();
+    openSimpleContextMenuMock.mockClear();
+    rowB.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true, button: 0 }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'b.js']);
+    expect(rowA.classList.contains('selected')).toBe(true);
+    expect(rowB.classList.contains('selected')).toBe(true);
+    expect(openFilePathContextMenuMock).not.toHaveBeenCalled();
+    expect(openSimpleContextMenuMock).not.toHaveBeenCalled();
+
+    // Immediate duplicate click with ctrlKey within the same gesture is ignored
+    rowB.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true, button: 0 }));
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'b.js']);
+
+    // selectAllChangedFiles selects all visible rows and renders multi-file summary + combined diffs in right pane
+    expect(selectAllChangedFiles()).toBe(true);
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'b.js', 'c.js']);
+    expect(rowA.classList.contains('selected')).toBe(true);
+    expect(rowB.classList.contains('selected')).toBe(true);
+    expect(rowC.classList.contains('selected')).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.changesDiffHead.textContent).toBe('3 files selected');
+    expect(el.changesDiffBody.querySelector('.changes-multi-summary')).not.toBeNull();
+    expect(el.changesDiffBody.querySelectorAll('.changes-multi-file-section').length).toBe(3);
+
+    // Exclude All & Include All buttons in right-pane summary update excludedPaths
+    el.changesDiffBody.querySelector('.changes-multi-exclude-btn').click();
+    expect(gitState.excludedPaths.has('a.js')).toBe(true);
+    expect(gitState.excludedPaths.has('b.js')).toBe(true);
+    expect(gitState.excludedPaths.has('c.js')).toBe(true);
+    el.changesDiffBody.querySelector('.changes-multi-include-btn').click();
+    expect(gitState.excludedPaths.size).toBe(0);
+
+    // selectAllChangedFiles when no file is active yet selects first row as active and renders multi-file view
+    gitState.selectedFile = null;
+    gitState.selectedFilePaths = [];
+    expect(selectAllChangedFiles()).toBe(true);
+    expect(gitState.selectedFilePaths).toEqual(['a.js', 'b.js', 'c.js']);
+    expect(gitState.selectedFile?.path).toBe('a.js');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.changesDiffHead.textContent).toBe('3 files selected');
+  });
 });
