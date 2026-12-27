@@ -29,7 +29,7 @@ const html = `<!doctype html>
 </head>
 <body>
   <h1>Git Studio — Test Coverage Reports</h1>
-  <div class="meta">Ref: <code>${ref}</code> · Commit: <code>${sha}</code> · Generated: ${generatedAt}</div>
+  <div class="meta">Ref: <code>${ref}</code> · Commit: <code>${sha}</code> · Generated: ${generatedAt} · <a href="./index.html">Home</a> · <a href="./download/index.html">Downloads</a></div>
   <div class="grid">
     <a class="card" href="./docs/index.html">
       <h2>Architecture &amp; Code Docs</h2>
@@ -52,5 +52,5 @@ const html = `<!doctype html>
 </html>
 `;
 
-fs.writeFileSync(path.join(coverageDir, 'index.html'), html, 'utf8');
-console.log(`Wrote ${path.join(coverageDir, 'index.html')}`);
+fs.writeFileSync(path.join(coverageDir, 'coverage.html'), html, 'utf8');
+console.log(`Wrote ${path.join(coverageDir, 'coverage.html')}`);

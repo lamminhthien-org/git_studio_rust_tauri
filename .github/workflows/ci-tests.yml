@@ -4,6 +4,8 @@ on:
   push:
     branches: ["**", "!e2e-assets"]
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -68,10 +70,13 @@ jobs:
           set -o pipefail
           npm run test:be:cov | tee be-coverage.txt
 
-      - name: Build Combined Coverage & Docs Portal
+      - name: Build Combined Coverage, Docs & Landing Portal
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           node scripts/build-docs-site.mjs
           node scripts/build-coverage-index.mjs
+          node scripts/build-landing-site.mjs
 
       - name: Publish Step Summary
         if: always()
@@ -110,13 +115,13 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload GitHub Pages Artifact
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@v3
         with:
           path: coverage/
 
   deploy-pages:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: test-and-coverage
     runs-on: ubuntu-latest
     environment:
