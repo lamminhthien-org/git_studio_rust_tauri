@@ -578,7 +578,7 @@ describe('changes', () => {
       'VeryLongComponentFileNameForTestingWrap.tsx'
     );
 
-    const css = fs.readFileSync(path.resolve(process.cwd(), 'frontend/styles/changes.css'), 'utf8');
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'frontend/styles.css'), 'utf8');
     expect(css).toMatch(/\.changes-file-path\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/s);
     expect(css).toMatch(/#gitChangesList\s+\.git-item-name\s*\{[^}]*white-space:\s*normal;[^}]*word-break:\s*break-word;[^}]*overflow-wrap:\s*anywhere;/s);
   });
