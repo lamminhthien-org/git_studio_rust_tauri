@@ -1,16 +1,28 @@
-import { escapeHtml, invoke, parseRustError, showToast } from './utils.js';
+import { invoke, parseRustError, showToast } from './utils.js';
 import { getActiveRepo, gitState } from './state.js';
 import { el } from './dom.js';
-import { withLoading } from './repository.js';
-import { renderUnifiedDiff } from './diff.js';
 import { renderChangesList, renderCredentialsBanner, renderInProgressBanner, updatePushButtons } from './changes.js';
 import { refreshGitBranches } from './branches-commits.js';
 import { refreshGitCommits } from './history-actions.js';
-import { closeConflictModal, openConflictModal, refreshConflictModal } from './conflicts.js';
 import { pollBranchCi } from './ci.js';
 import { refreshGitWorktrees } from './worktrees.js';
 import { loadTags } from './tags.js';
 import { registerRefreshAllGit } from './refresh-bus.js';
+import {
+  closeCreateStashModal,
+  closeRenameStashModal,
+  getRenameStashTarget,
+  openCreateStashModal,
+  openRenameStashModal,
+  refreshGitStashes as refreshGitStashesImpl,
+  runStashAction,
+  selectStash as selectStashImpl,
+} from './stashes-sync/stashes.js';
+import {
+  runCherryPickAction as runCherryPickActionImpl,
+  runMergeAction as runMergeActionImpl,
+  runRebaseAction as runRebaseActionImpl,
+} from './stashes-sync/git-ops.js';
 
 let refreshGeneration = 0;
 let lastRefreshCompletedAt = 0;
@@ -18,6 +30,10 @@ let refreshAllInFlight = null;
 let refreshAllPending = false;
 let refreshAllPendingFromWatcher = true;
 const dirtyTabs = { history: false, stashes: false };
+
+function getRefreshGeneration() {
+  return refreshGeneration;
+}
 
 function bumpRefreshGeneration() {
   refreshGeneration += 1;
@@ -30,214 +46,24 @@ function getLastRefreshCompletedAt() {
   return lastRefreshCompletedAt;
 }
 
-// ---- Stashes ----
-async function refreshGitStashes() {
-  const reqRepo = gitState.repoRoot;
-  if (!reqRepo) return;
-  const gen = refreshGeneration;
-  const stashes = await invoke('git_stashes', { repoPath: reqRepo });
-  if (gen !== refreshGeneration || gitState.repoRoot !== reqRepo) return;
-
-  el.stashesCount.textContent = stashes.length ? '(' + stashes.length + ')' : '';
-  el.stashesList.innerHTML = '';
-
-  if (!stashes.length) {
-    el.stashesList.innerHTML = '<div class="git-empty">No stashes saved.</div>';
-    return;
-  }
-
-  const frag = document.createDocumentFragment();
-  stashes.forEach((s) => {
-    const row = document.createElement('div');
-    row.className = 'git-item' + (gitState.selectedStashRef === s.ref ? ' active' : '');
-    row.style.flexDirection = 'column';
-    row.style.alignItems = 'stretch';
-    row.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">' +
-        '<span class="git-item-name" style="font-weight:600"></span>' +
-        '<span style="font-size:10.5px;color:var(--muted)">' + escapeHtml(s.ref) + '</span>' +
-      '</div>' +
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:4px">' +
-        '<span style="font-size:11px;color:var(--muted)">' + escapeHtml(s.relativeDate) + '</span>' +
-        '<div style="display:flex;gap:4px">' +
-          '<button class="git-btn git-btn-sm rename-btn" title="Set stash name">Rename</button>' +
-          '<button class="git-btn git-btn-sm apply-btn">Apply</button>' +
-          '<button class="git-btn git-btn-sm pop-btn">Pop</button>' +
-          '<button class="git-btn git-btn-danger git-btn-sm drop-btn">Drop</button>' +
-        '</div>' +
-      '</div>';
-    row.querySelector('.git-item-name').textContent = s.message;
-    const renameBtn = row.querySelector('.rename-btn');
-    const applyBtn = row.querySelector('.apply-btn');
-    const popBtn = row.querySelector('.pop-btn');
-    const dropBtn = row.querySelector('.drop-btn');
-    const rowBtns = [renameBtn, applyBtn, popBtn, dropBtn];
-    renameBtn.onclick = (e) => { e.stopPropagation(); openRenameStashModal(s.ref, s.message); };
-    applyBtn.onclick = (e) => { e.stopPropagation(); withLoading(rowBtns, () => runStashAction('apply', s.ref)); };
-    popBtn.onclick = (e) => { e.stopPropagation(); withLoading(rowBtns, () => runStashAction('pop', s.ref)); };
-    dropBtn.onclick = (e) => { e.stopPropagation(); withLoading(rowBtns, () => runStashAction('drop', s.ref)); };
-    row.onclick = () => selectStash(s.ref);
-    frag.appendChild(row);
-  });
-  el.stashesList.appendChild(frag);
+function refreshGitStashes() {
+  return refreshGitStashesImpl(getRefreshGeneration);
 }
 
-async function selectStash(ref) {
-  const reqRepo = gitState.repoRoot;
-  const gen = refreshGeneration;
-  gitState.selectedStashRef = ref;
-  el.stashDiffHead.textContent = ref;
-  el.stashDiffBody.innerHTML = '<div class="git-empty">Loading stash diff...</div>';
-  try {
-    const diff = await invoke('git_stash_diff', { repoPath: reqRepo, stashRef: ref });
-    if (gen !== refreshGeneration || gitState.repoRoot !== reqRepo || gitState.selectedStashRef !== ref) return;
-    renderUnifiedDiff(el.stashDiffBody, diff);
-  } catch (err) {
-    if (gen !== refreshGeneration || gitState.repoRoot !== reqRepo || gitState.selectedStashRef !== ref) return;
-    el.stashDiffBody.innerHTML = '<div class="git-empty error">' + escapeHtml(parseRustError(err).message) + '</div>';
-  }
+function selectStash(ref) {
+  return selectStashImpl(ref, getRefreshGeneration);
 }
 
-let renameStashTarget = '';
-
-function openCreateStashModal(defaults = {}) {
-  if (!gitState.repoRoot) return;
-  const includeAll = Boolean(defaults.includeAll);
-  const includeUntracked = includeAll ? true : (defaults.includeUntracked !== undefined ? Boolean(defaults.includeUntracked) : true);
-  el.createStashMessage.value = defaults.message || '';
-  el.createStashAll.checked = includeAll;
-  el.createStashUntracked.checked = includeUntracked;
-  el.createStashUntracked.disabled = includeAll;
-  el.createStashError.style.display = 'none';
-  el.createStashError.textContent = '';
-  el.createStashConfirmBtn.disabled = false;
-  el.createStashConfirmBtn.textContent = 'Create Stash';
-  el.createStashModal.classList.add('open');
-  setTimeout(() => {
-    el.createStashMessage.focus();
-    el.createStashMessage.select();
-  }, 0);
+function runCherryPickAction(opts) {
+  return runCherryPickActionImpl(opts, refreshGitStatus);
 }
 
-function closeCreateStashModal() {
-  el.createStashModal.classList.remove('open');
-  el.createStashConfirmBtn.disabled = false;
-  el.createStashConfirmBtn.textContent = 'Create Stash';
+function runMergeAction(action, sourceBranch = '') {
+  return runMergeActionImpl(action, sourceBranch, refreshGitStatus);
 }
 
-function openRenameStashModal(stashRef, currentMessage = '') {
-  if (!gitState.repoRoot || !stashRef) return;
-  renameStashTarget = stashRef;
-  el.renameStashMessage.innerHTML = 'Set a new name for stash <strong>' + escapeHtml(stashRef) + '</strong>:';
-  el.renameStashInput.value = currentMessage || '';
-  el.renameStashError.style.display = 'none';
-  el.renameStashError.textContent = '';
-  el.renameStashConfirmBtn.disabled = false;
-  el.renameStashConfirmBtn.textContent = 'Save Name';
-  el.renameStashModal.classList.add('open');
-  setTimeout(() => {
-    el.renameStashInput.focus();
-    el.renameStashInput.select();
-  }, 0);
-}
-
-function closeRenameStashModal() {
-  el.renameStashModal.classList.remove('open');
-  el.renameStashConfirmBtn.disabled = false;
-  el.renameStashConfirmBtn.textContent = 'Save Name';
-}
-
-function getRenameStashTarget() {
-  return renameStashTarget;
-}
-
-async function runStashAction(action, stashRef, overrides = {}) {
-  try {
-    const message = overrides.message !== undefined ? overrides.message : el.stashMessage.value;
-    const includeUntracked = overrides.includeUntracked !== undefined ? overrides.includeUntracked : el.stashUntracked.checked;
-    const includeAll = overrides.includeAll !== undefined ? overrides.includeAll : el.stashAll.checked;
-    await invoke('git_stash_action', {
-      repoPath: gitState.repoRoot,
-      action,
-      stashRef,
-      message,
-      includeUntracked,
-      includeAll,
-    });
-    if (action === 'push' && overrides.message === undefined) el.stashMessage.value = '';
-    await refreshAllGit();
-    showToast(overrides.toast || ('Stash ' + action + ' completed'));
-  } catch (err) {
-    showToast('Stash error: ' + parseRustError(err).message);
-  }
-}
-
-async function runCherryPickAction({ shas = [], targetBranch = '', action = 'pick' }) {
-  try {
-    const res = await invoke('git_cherry_pick', {
-      repoPath: gitState.repoRoot,
-      shas,
-      targetBranch,
-      action,
-    });
-    if (gitState.conflictModal.open) closeConflictModal();
-    gitState.selectedCommitShas = [];
-    gitState.commitSelectionAnchor = -1;
-    await refreshAllGit();
-    if (action === 'abort') showToast('Cherry-pick aborted');
-    else if (res && res.targetBranch) showToast('Copied ' + (res.count || 1) + ' commit(s) to ' + res.targetBranch);
-    else showToast('Cherry-pick completed');
-  } catch (err) {
-    const parsed = parseRustError(err);
-    await refreshGitStatus();
-    if (parsed.hasConflicts) {
-      showToast('Cherry-pick hit conflicts — resolve them in the popup');
-      if (gitState.conflictModal.open) await refreshConflictModal('cherry-pick');
-      else await openConflictModal('cherry-pick');
-    } else {
-      showToast('Cherry-pick issue: ' + parsed.message);
-    }
-  }
-}
-
-async function runMergeAction(action, sourceBranch = '') {
-  try {
-    await invoke('git_merge', { repoPath: gitState.repoRoot, sourceBranch, action });
-    if (el.mergePanel) el.mergePanel.classList.remove('visible');
-    if (gitState.conflictModal.open) closeConflictModal();
-    await refreshAllGit();
-    showToast(action === 'abort' ? 'Merge aborted' : 'Merged ' + sourceBranch);
-  } catch (err) {
-    const parsed = parseRustError(err);
-    await refreshGitStatus();
-    if (parsed.hasConflicts) {
-      showToast('Merge hit conflicts — resolve them in the popup');
-      if (gitState.conflictModal.open) await refreshConflictModal('merge');
-      else await openConflictModal('merge');
-    } else {
-      showToast('Merge issue: ' + parsed.message);
-    }
-  }
-}
-
-async function runRebaseAction(action, targetBranch = '') {
-  try {
-    await invoke('git_rebase', { repoPath: gitState.repoRoot, targetBranch, action });
-    el.rebasePanel.classList.remove('visible');
-    if (gitState.conflictModal.open) closeConflictModal();
-    await refreshAllGit();
-    showToast('Rebase ' + action + ' completed');
-  } catch (err) {
-    const parsed = parseRustError(err);
-    await refreshGitStatus();
-    if (parsed.hasConflicts) {
-      showToast('Rebase hit conflicts — resolve them in the popup');
-      if (gitState.conflictModal.open) await refreshConflictModal('rebase');
-      else await openConflictModal('rebase');
-    } else {
-      showToast('Rebase issue: ' + parsed.message);
-    }
-  }
+function runRebaseAction(action, targetBranch = '') {
+  return runRebaseActionImpl(action, targetBranch, refreshGitStatus);
 }
 
 async function refreshGitStatus({ fromWatcher = false } = {}) {

@@ -1,0 +1,279 @@
+/* Toast */
+.toast {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  z-index: 2000;
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  border: 1px solid var(--toast-border);
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  max-width: 420px;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Commit tags & ref badges in history list */
+.git-commit-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.git-commit-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--attention-subtle);
+  border: 1px solid var(--attention-muted);
+  color: var(--attention-fg-bright);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* History Right-Click Context Menu */
+.git-context-menu {
+  position: fixed;
+  z-index: 1800;
+  display: none;
+  min-width: 230px;
+  max-width: 300px;
+  padding: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  user-select: none;
+}
+.git-context-menu.open {
+  display: block;
+}
+.git-context-menu-header {
+  padding: 5px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border-muted);
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-context-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.git-context-menu-item:hover:not(:disabled) {
+  background: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
+}
+.git-context-menu-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.git-context-menu-item.danger:not(:disabled) {
+  color: var(--danger-fg);
+}
+.git-context-menu-item.danger:hover:not(:disabled) {
+  background: var(--danger-subtle-hover);
+  color: var(--danger-fg-hover);
+}
+.git-context-menu-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-context-menu-item-icon {
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.git-context-menu-sep {
+  height: 1px;
+  background: var(--border-muted);
+  margin: 4px 6px;
+}
+
+/* Reset mode radio options in History Action Modal */
+.git-reset-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.git-reset-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  cursor: pointer;
+}
+.git-reset-option:hover {
+  border-color: var(--accent-fg);
+}
+.git-reset-option.danger {
+  border-color: var(--danger-muted);
+}
+.git-reset-option.danger:hover {
+  border-color: var(--danger-fg);
+}
+.git-reset-option input[type="radio"] {
+  margin-top: 2px;
+}
+.git-reset-option-title {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--text-strong);
+}
+.git-reset-option-title.danger {
+  color: var(--danger-fg);
+}
+.git-reset-option-desc {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* Theme Picker Modal */
+.theme-intro {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 10px;
+}
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-canvas);
+  color: var(--text);
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+  font-family: inherit;
+}
+.theme-card:hover {
+  border-color: var(--accent-fg);
+  transform: translateY(-1px);
+}
+.theme-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+}
+.theme-preview {
+  height: 76px;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+.theme-preview-rail {
+  width: 28%;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid rgba(128, 128, 128, 0.25);
+}
+.theme-preview-main {
+  flex: 1;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.theme-preview-bar {
+  height: 6px;
+  border-radius: 3px;
+}
+.theme-preview-line {
+  height: 7px;
+  border-radius: 3px;
+}
+.theme-preview-split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.theme-preview-half {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 7px 6px;
+  gap: 5px;
+}
+.theme-card-meta {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.theme-card-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.theme-card-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+.theme-card-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  color: transparent;
+}
+.theme-card.active .theme-card-check {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+  color: var(--text-on-emphasis);
+}

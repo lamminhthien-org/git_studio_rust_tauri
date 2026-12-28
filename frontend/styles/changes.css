@@ -1,0 +1,250 @@
+/* Changes Filter Bar, Popover & Unified File List */
+.changes-filter-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.changes-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-control);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.changes-filter-btn:hover {
+  background: var(--bg-control-hover);
+}
+
+.changes-filter-btn.has-active-filters {
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.changes-filter-caret {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.changes-filter-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.changes-filter-input:focus {
+  border-color: var(--accent);
+}
+
+.changes-filter-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 10px;
+  z-index: 40;
+  width: 240px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+}
+
+.changes-filter-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+  margin-bottom: 8px;
+}
+
+.changes-filter-close {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.changes-filter-close:hover {
+  color: var(--text);
+}
+
+.changes-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.changes-select-all-row {
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-muted);
+  background: var(--bg-subtle);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.changes-select-all-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.changes-file-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.changes-file-checkbox {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.changes-file-path {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  font-size: 12px;
+}
+
+.changes-file-dir {
+  color: var(--muted);
+}
+
+.changes-file-name {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.changes-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+#gitChangesList .git-item {
+  align-items: flex-start;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#gitChangesList .git-item-name {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.35;
+}
+
+.changes-discard-btn {
+  visibility: hidden;
+}
+
+.changes-file-row:hover .changes-discard-btn {
+  visibility: visible;
+}
+
+.changes-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.changes-status-added {
+  color: var(--success-fg);
+  border: 1px solid var(--success-muted);
+  background: var(--success-subtle);
+}
+
+.changes-status-modified {
+  color: var(--attention-fg);
+  border: 1px solid var(--attention-muted);
+  background: var(--attention-subtle);
+}
+
+.changes-status-deleted {
+  color: var(--danger-fg);
+  border: 1px solid var(--danger-muted);
+  background: var(--danger-subtle);
+}
+
+/* Crisp inline SVG icons */
+.ui-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  vertical-align: middle;
+  display: inline-block;
+}
+.ui-icon-sm {
+  width: 12px;
+  height: 12px;
+}
+.ui-icon-lg {
+  width: 36px;
+  height: 36px;
+}
+.rail-logo,
+.welcome-icon,
+.rail-filter-icon,
+.ghd-filter-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rail-logo .ui-icon {
+  width: 18px;
+  height: 18px;
+  color: var(--accent-fg, var(--accent, #58a6ff));
+}
+.welcome-icon .ui-icon-lg {
+  width: 42px;
+  height: 42px;
+  color: var(--accent-fg, var(--accent, #58a6ff));
+}
