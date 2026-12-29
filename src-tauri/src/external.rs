@@ -80,6 +80,32 @@ pub fn open_in_terminal(repo_path: &str) -> Result<(), String> {
     spawn_and_reap(cmd).map_err(|e| format!("Failed to open Terminal: {e}"))
 }
 
+pub fn open_in_herdr(repo_path: &str) -> Result<(), String> {
+    open_in_herdr_with_bin("herdr", repo_path)
+}
+
+fn open_in_herdr_with_bin(herdr_bin: &str, repo_path: &str) -> Result<(), String> {
+    let mut cmd = Command::new(herdr_bin);
+    cmd.env("PATH", crate::git::enhanced_path());
+    cmd.args(["workspace", "create", "--cwd", repo_path, "--focus"]);
+    let output = cmd.output().map_err(|e| {
+        format!("Failed to open Herdr: {e}. Make sure herdr is installed and on your PATH.")
+    })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let detail = if !stderr.is_empty() {
+        stderr
+    } else if !stdout.is_empty() {
+        stdout
+    } else {
+        "make sure the herdr server is running".to_string()
+    };
+    Err(format!("Failed to open Herdr: {detail}"))
+}
+
 pub fn open_in_finder(repo_path: &str) -> Result<(), String> {
     let mut cmd = Command::new("open");
     cmd.arg(repo_path);
@@ -519,6 +545,43 @@ mod tests {
         let bad_dir = blocker.join("sub");
         let err = open_log_dir_in_finder(&bad_dir).unwrap_err();
         assert!(err.contains("Failed to create log directory:"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_in_herdr_with_bin_passes_workspace_create_args_and_reports_errors() {
+        let dir =
+            std::env::temp_dir().join(format!("git-studio-herdr-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let args_file = dir.join("args.txt");
+        let ok_bin = dir.join("herdr-ok");
+        let err_bin = dir.join("herdr-err");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let script_ok = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\n", args_file.display());
+            std::fs::write(&ok_bin, script_ok).unwrap();
+            std::fs::set_permissions(&ok_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            let script_err = "#!/bin/sh\necho 'server not running' >&2\nexit 1\n";
+            std::fs::write(&err_bin, script_err).unwrap();
+            std::fs::set_permissions(&err_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            open_in_herdr_with_bin(ok_bin.to_str().unwrap(), "/my/repo").unwrap();
+            let recorded = std::fs::read_to_string(&args_file).unwrap();
+            let lines: Vec<&str> = recorded.lines().collect();
+            assert_eq!(lines, vec!["workspace", "create", "--cwd", "/my/repo", "--focus"]);
+
+            let err = open_in_herdr_with_bin(err_bin.to_str().unwrap(), "/my/repo").unwrap_err();
+            assert!(err.contains("Failed to open Herdr: server not running"));
+        }
+
+        let err = open_in_herdr_with_bin("/nonexistent/herdr", "/my/repo").unwrap_err();
+        assert!(err.contains("Failed to open Herdr:"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1145,6 +1145,7 @@ async fn open_external(app: String, repo_path: String) -> Result<(), String> {
         "warp" => external::open_in_editor(&repo_path, None, "Warp"),
         "alacritty" => external::open_in_editor(&repo_path, None, "Alacritty"),
         "kitty" => external::open_in_editor(&repo_path, None, "kitty"),
+        "herdr" => external::open_in_herdr(&repo_path),
         "finder" => external::open_in_finder(&repo_path),
         "github" => external::open_in_github(&repo_path),
         "github-actions" => external::open_in_github_path(&repo_path, "actions"),

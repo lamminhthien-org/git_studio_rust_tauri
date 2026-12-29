@@ -210,6 +210,7 @@ function ensureModalMounted() {
                   <option value="Warp">Warp</option>
                   <option value="Alacritty">Alacritty</option>
                   <option value="Kitty">Kitty</option>
+                  <option value="Herdr">Herdr</option>
                 </select>
               </div>
             </div>

@@ -48,6 +48,7 @@ const TERMINAL_APP_MAP = {
   Warp: { app: 'warp', label: 'Warp' },
   Alacritty: { app: 'alacritty', label: 'Alacritty' },
   Kitty: { app: 'kitty', label: 'Kitty' },
+  Herdr: { app: 'herdr', label: 'Herdr' },
 };
 
 function syncExternalOpenButtons() {
