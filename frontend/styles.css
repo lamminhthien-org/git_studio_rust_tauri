@@ -2666,8 +2666,7 @@ body.is-resizing-columns .repo-rail {
   padding: 12px 6px 10px;
 }
 .app-shell.repo-rail-collapsed .repo-rail .rail-brand,
-.app-shell.repo-rail-collapsed .repo-rail #openThemeModalBtn,
-.app-shell.repo-rail-collapsed .repo-rail #openAccountsBtn,
+.app-shell.repo-rail-collapsed .repo-rail .rail-header-actions > :not(#toggleRepoRailBtn),
 .app-shell.repo-rail-collapsed .repo-rail .rail-search,
 .app-shell.repo-rail-collapsed .repo-rail .rail-list,
 .app-shell.repo-rail-collapsed .repo-rail .rail-footer {
