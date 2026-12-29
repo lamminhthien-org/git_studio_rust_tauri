@@ -33,10 +33,10 @@ document.getElementById('openCreateRepoBtn').onclick = () => openRepositoryModal
 document.getElementById('welcomeCreateRepoBtn').onclick = () => openRepositoryModal('create');
 document.getElementById('publishRepositoryBtn').onclick = () => openRepositoryModal('publish');
 
-el.repoFilterInput.oninput = debounce(() => {
+el.repoFilterInput.oninput = () => {
   appState.repoFilter = el.repoFilterInput.value;
   renderRail();
-}, 100);
+};
 
 // Git Studio events
 el.refreshBtn.onclick = () => withLoading(el.refreshBtn, () => refreshAllGit()).catch((e) => showToast(parseRustError(e).message));
